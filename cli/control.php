@@ -1,0 +1,163 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * Drive the Behat execution control bar from the terminal.
+ *
+ * Writes the same state file the browser bar and the Behat hooks use, so it can pause, resume, step or
+ * stop a run that is already in progress -- useful when VNC is unavailable.
+ *
+ * @package    tool_behatcontrol
+ * @author     David OC <davidherzlos@gmail.com>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+define('CLI_SCRIPT', true);
+
+require(__DIR__ . '/../../../../config.php');
+require_once($CFG->libdir . '/clilib.php');
+
+use tool_behatcontrol\state;
+
+$usage = <<<EOT
+Control Behat step execution.
+
+Usage:
+    php admin/tool/behatcontrol/cli/control.php <action>
+
+Actions:
+    status              Show the current state and the step the run is sitting on.
+    play                Resume execution.
+    pause               Pause before the next step.
+    next                Run exactly one step, then pause again.
+    abort               Stop the run at the next step boundary.
+    speed=<ms>          Delay before every step while playing (0 to turn off).
+    break=<pattern>     Pause on steps matching this text or regex ("break=" clears it).
+    pauseonfail=<0|1>   Pause as soon as a step fails.
+    free-browser        Close browser sessions left behind on the Selenium grid, e.g. after Ctrl+C.
+                        Run it only when no behat run is in progress -- it would close that run's
+                        browser too.
+
+The control bar is switched on only by MOODLE_BEHAT_CONTROL=1 on the behat command itself; these actions
+drive a run that is already going. The state file is shared with it, so they take effect within a
+fraction of a second while a run is paused, or at the next step boundary while it is playing.
+
+EOT;
+
+[$options, $unrecognised] = cli_get_params(['help' => false], ['h' => 'help']);
+
+if ($options['help']) {
+    cli_write($usage);
+    exit(0);
+}
+
+$action = trim((string) reset($unrecognised));
+if ($action === '') {
+    cli_write($usage);
+    exit(1);
+}
+
+$value = '';
+if (($position = strpos($action, '=')) !== false) {
+    $value = substr($action, $position + 1);
+    $action = substr($action, 0, $position);
+}
+
+switch ($action) {
+    case 'status':
+        $current = state::read();
+        cli_writeln('State file:  ' . state::filepath() .
+            (is_readable(state::filepath()) ? '' : ' (does not exist yet)'));
+        cli_writeln('Enabled:     ' . (!empty($current['enabled']) ? 'yes' : 'no'));
+        cli_writeln('State:       ' . $current['state']);
+        cli_writeln('Slow-mo:     ' . (int) $current['speed'] . 'ms');
+        cli_writeln('Pause fail:  ' . (!empty($current['pauseonfail']) ? 'yes' : 'no'));
+        cli_writeln('Breakpoint:  ' . ($current['break'] !== '' ? $current['break'] : '(none)'));
+        cli_writeln('Scenario:    ' . ($current['scenario'] !== '' ? $current['scenario'] : '(none)'));
+        cli_writeln('Step:        #' . (int) $current['stepindex'] . ' ' .
+            trim($current['keyword'] . ' ' . $current['steptext']) .
+            ($current['location'] !== '' ? '   ' . $current['location'] : ''));
+        cli_writeln('Last result: ' . ($current['result'] !== '' ? $current['result'] : '(none)'));
+        if ($current['resultmessage'] !== '') {
+            cli_writeln('             ' . $current['resultmessage']);
+        }
+        if (!empty($current['updated'])) {
+            cli_writeln('Updated:     ' . userdate($current['updated'], '%H:%M:%S') .
+                ' (' . max(0, time() - (int) $current['updated']) . 's ago)');
+        }
+        break;
+
+    case 'play':
+    case 'pause':
+    case 'next':
+    case 'abort':
+        state::apply_commands([$action]);
+        cli_writeln("Behat control: {$action}.");
+        break;
+
+    case 'speed':
+    case 'break':
+    case 'pauseonfail':
+        state::apply_commands(["{$action}:{$value}"]);
+        cli_writeln("Behat control: {$action} set to '{$value}'.");
+        break;
+
+    case 'free-browser':
+        // Ctrl+C kills PHP outright (this stack has no pcntl extension, so nothing can run on the way
+        // out) and the WebDriver session survives. A Selenium node with maxSessions=1 then has no free
+        // slot, and the next run silently opens no browser at all until the node's sessionTimeout
+        // reaps the orphan, which is 300s by default.
+        $wdhost = $CFG->behat_profiles['default']['wd_host'] ?? 'http://localhost:4444/wd/hub';
+        $grid = preg_replace('#/wd/hub/?$#', '', $wdhost);
+
+        $context = stream_context_create(['http' => ['timeout' => 10, 'ignore_errors' => true]]);
+        $status = json_decode((string) @file_get_contents("{$grid}/status", false, $context), true);
+        if (!is_array($status)) {
+            cli_error("Could not reach the Selenium grid at {$grid}.");
+        }
+
+        $sessions = [];
+        foreach ($status['value']['nodes'] ?? [] as $node) {
+            foreach ($node['slots'] ?? [] as $slot) {
+                if (!empty($slot['session']['sessionId'])) {
+                    $sessions[] = $slot['session']['sessionId'];
+                }
+            }
+        }
+
+        if (!$sessions) {
+            cli_writeln("No browser sessions open on {$grid}; nothing to clean up.");
+            break;
+        }
+
+        foreach ($sessions as $sessionid) {
+            $handle = curl_init("{$grid}/session/{$sessionid}");
+            curl_setopt_array($handle, [
+                CURLOPT_CUSTOMREQUEST => 'DELETE',
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT => 15,
+            ]);
+            curl_exec($handle);
+            $code = curl_getinfo($handle, CURLINFO_HTTP_CODE);
+            curl_close($handle);
+            cli_writeln("Closed session {$sessionid} (HTTP {$code}).");
+        }
+        break;
+
+    default:
+        cli_write($usage);
+        cli_error("Unknown action '{$action}'.");
+}
