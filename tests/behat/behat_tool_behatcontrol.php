@@ -28,13 +28,13 @@
 
 require_once(__DIR__ . '/../../../../../lib/behat/behat_base.php');
 
-use Behat\Behat\Hook\Scope\AfterStepScope,
-    Behat\Behat\Hook\Scope\BeforeScenarioScope,
-    Behat\Behat\Hook\Scope\BeforeStepScope,
-    Behat\Mink\Exception\ExpectationException,
-    Behat\Testwork\Hook\Scope\BeforeSuiteScope,
-    Behat\Testwork\Tester\Result\TestResult,
-    tool_behatcontrol\state;
+use Behat\Behat\Hook\Scope\AfterStepScope;
+use Behat\Behat\Hook\Scope\BeforeScenarioScope;
+use Behat\Behat\Hook\Scope\BeforeStepScope;
+use Behat\Mink\Exception\ExpectationException;
+use Behat\Testwork\Hook\Scope\BeforeSuiteScope;
+use Behat\Testwork\Tester\Result\TestResult;
+use tool_behatcontrol\state;
 
 /**
  * Hooks that pause the run at step boundaries and render a control bar in the browser.
@@ -112,7 +112,7 @@ class behat_tool_behatcontrol extends behat_base {
      * @param BeforeSuiteScope $scope
      * @BeforeSuite
      */
-    public static function behatcontrol_before_suite(BeforeSuiteScope $scope) {
+    public static function behatcontrol_before_suite(BeforeSuiteScope $scope): void {
         // Moodle's behat.yml defines a suite per theme, and this hook fires for every one of them as it
         // starts. Initialising more than once would print the banner repeatedly and, worse, reset the
         // state to paused at each suite boundary, re-freezing a run the user had already resumed.
@@ -141,7 +141,7 @@ class behat_tool_behatcontrol extends behat_base {
      * @param BeforeScenarioScope $scope
      * @BeforeScenario
      */
-    public function behatcontrol_before_scenario(BeforeScenarioScope $scope) {
+    public function behatcontrol_before_scenario(BeforeScenarioScope $scope): void {
         $scenario = $scope->getScenario();
 
         // For a Scenario Outline, getTitle() is the example row ("| teacher1 |"), which is meaningless on
@@ -170,7 +170,7 @@ class behat_tool_behatcontrol extends behat_base {
      * @param BeforeStepScope $scope
      * @BeforeStep
      */
-    public function behatcontrol_before_step(BeforeStepScope $scope) {
+    public function behatcontrol_before_step(BeforeStepScope $scope): void {
         self::$stepindex++;
 
         if (!$this->behatcontrol_active()) {
@@ -218,7 +218,7 @@ class behat_tool_behatcontrol extends behat_base {
      * @param AfterStepScope $scope
      * @AfterStep
      */
-    public function behatcontrol_after_step(AfterStepScope $scope) {
+    public function behatcontrol_after_step(AfterStepScope $scope): void {
         if (!$this->behatcontrol_active()) {
             return;
         }
@@ -286,7 +286,7 @@ class behat_tool_behatcontrol extends behat_base {
      *
      * @Given /^I take control of the behat run$/
      */
-    public function i_take_control_of_the_behat_run() {
+    public function i_take_control_of_the_behat_run(): void {
         if (!$this->running_javascript()) {
             throw new ExpectationException(
                 'The behat control bar needs a real browser, so this step requires @javascript.',
