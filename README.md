@@ -34,6 +34,13 @@ the console.
   browser, so it does nothing without one.
 - Nothing else. No database tables, no settings, no capabilities.
 
+### Folder paths
+
+Paths in this file use the Moodle 4.5 layout. If your Moodle has a `public` folder (Moodle 5.1 and later),
+put `public/` in front of `admin/tool/` wherever it appears. For example, `admin/tool/behatcontrol` becomes
+`public/admin/tool/behatcontrol`. Other paths, such as `admin/cli/upgrade.php`, stay the same. "Your Moodle
+folder" means the top folder, the one that contains `public`.
+
 ## Installation
 
 ### Installing via uploaded ZIP file
@@ -47,7 +54,7 @@ the console.
 
 Put the contents of this directory into
 
-    {your/moodle/dirroot}/admin/tool/behatcontrol
+    {your/moodle/folder}/admin/tool/behatcontrol
 
 then either visit _Site administration > Notifications_ as an admin, or run
 
@@ -76,9 +83,10 @@ MOODLE_BEHAT_CONTROL=1 vendor/bin/behat --config /var/www/behatdata/behatrun/beh
 The run stops on its first step and waits for you. Watch it at <http://localhost:7900> (noVNC, password
 `secret`), or wherever `MOODLE_DOCKER_SELENIUM_VNC_PORT` points.
 
-Leave the variable off and the plugin may as well not be installed — the hooks bail out on their first
-line, nothing gets injected, nothing gets written. There's no setting anywhere, which is the point: you
-can't accidentally leave it armed for a colleague or for CI.
+Leave the variable off and the bar stays off: nothing is drawn in the browser and no step is paused. The
+plugin still resets its small state file (`behatcontrol.json`) when a run starts, so that nothing is left
+over from an earlier one. There's no setting anywhere, which is the point: you can't accidentally leave it
+armed for a colleague or for CI.
 
 Slow-mo, breakpoints and pause-on-fail live on the bar itself. You're parked on step 1 anyway, so set
 them there before you press play.
@@ -157,11 +165,12 @@ watching, use `⏹` or `control.php abort`, which lets Behat shut the browser do
 ## Uninstalling
 
 Remove the plugin under _Site administration > Plugins > Plugins overview_, or just delete
-`admin/tool/behatcontrol` from your `dirroot`. Then run `php admin/tool/behat/cli/init.php` again, for
+`admin/tool/behatcontrol` from your Moodle folder. Then run `php admin/tool/behat/cli/init.php` again, for
 the same versions-hash reason as installing.
 
-Nothing is left behind in the database. The only file it writes is `behatcontrol.json`, next to your
-Behat dataroot, which is recreated on every run and can be deleted.
+No plugin data is left behind in the database. The only file it keeps is `behatcontrol.json`, in the folder
+set as `$CFG->behat_dataroot` (parallel runs add their number, such as `behatcontrol1.json`). It is reset
+on every run and can be deleted when no run is in progress.
 
 ## Known issues and limitations
 
@@ -171,12 +180,15 @@ Behat dataroot, which is recreated on every run and can be deleted.
 - Faildump screenshots taken with the bar on will have it in the corner.
 - The breakpoint box takes keyboard focus while you type in it, so set it while paused. The buttons never
   take focus, so they're safe to click whenever.
-- Only English strings so far.
+- Accessibility checks, such as `the page should meet accessibility standards`, can fail while the bar is
+  on. They report the rule `aria-hidden-focus` for `div[data-behat-control="1"]`, which is the bar itself
+  and not the page being tested. Run those scenarios with the bar off.
+- The bar, the terminal script and the Behat messages are in English only and can't be translated yet.
 
 ## Development notes
 
-- Every hook is wrapped in a try/catch, so a broken bar can't fail your scenario. If it stops showing up,
-  the run just carries on without it.
+- The code that draws and updates the bar around each step is wrapped in a try/catch, so an error in it
+  doesn't fail your scenario. If the bar stops showing up, the run just carries on without it.
 - `js/controlbar.js` is injected over WebDriver, not served as a web asset. If you edit it you must bump
   `VERSION` in that file *and* `JS_VERSION` in the context class, or browsers keep serving the old bar.
 - If you ever see `element click intercepted ... <div data-behat-control>`, the `pointer-events` rules in
