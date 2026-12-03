@@ -30,19 +30,19 @@ namespace tool_behatcontrol;
  */
 class state {
     /** @var string Steps run one after the other. */
-    const PLAYING = 'playing';
+    public const PLAYING = 'playing';
 
     /** @var string Execution is frozen before the next step. */
-    const PAUSED = 'paused';
+    public const PAUSED = 'paused';
 
     /** @var string Run exactly one step, then return to PAUSED. */
-    const STEP = 'step';
+    public const STEP = 'step';
 
     /** @var string The user asked for the run to stop. */
-    const ABORTED = 'aborted';
+    public const ABORTED = 'aborted';
 
     /** @var array Every field the state file can hold, with its default. */
-    const DEFAULTS = [
+    public const DEFAULTS = [
         // Behaviour.
         'enabled' => false,
         'state' => self::PLAYING,

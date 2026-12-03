@@ -53,12 +53,11 @@ use tool_behatcontrol\state;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class behat_tool_behatcontrol extends behat_base {
-
     /** @var int Microseconds between polls of the browser and the state file while paused. */
-    const POLL_INTERVAL = 200000;
+    public const POLL_INTERVAL = 200000;
 
     /** @var int Must match VERSION in js/controlbar.js, so a stale bar is replaced after an update. */
-    const JS_VERSION = 6;
+    public const JS_VERSION = 6;
 
     /** @var int Step counter within the current scenario. */
     protected static $stepindex = 0;
@@ -91,7 +90,7 @@ class behat_tool_behatcontrol extends behat_base {
     protected static $syncedonce = false;
 
     /** @var int How many executed steps to keep in the on-screen log. */
-    const LOG_LENGTH = 40;
+    public const LOG_LENGTH = 40;
 
     /**
      * Steps executed so far in this scenario, oldest first.
