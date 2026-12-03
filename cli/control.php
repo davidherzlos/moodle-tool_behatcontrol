@@ -21,7 +21,8 @@
  * stop a run that is already in progress -- useful when VNC is unavailable.
  *
  * @package    tool_behatcontrol
- * @author     David OC <davidherzlos@gmail.com>
+ * @copyright  2026 David OC <davidherzlos@gmail.com>
+ * @author     David OC
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 

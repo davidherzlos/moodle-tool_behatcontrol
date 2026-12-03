@@ -19,7 +19,8 @@
  *
  * @package    tool_behatcontrol
  * @category   test
- * @author     David OC <davidherzlos@gmail.com>
+ * @copyright  2026 David OC <davidherzlos@gmail.com>
+ * @author     David OC
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
@@ -47,7 +48,8 @@ use Behat\Behat\Hook\Scope\AfterStepScope,
  *
  * @package    tool_behatcontrol
  * @category   test
- * @author     David OC <davidherzlos@gmail.com>
+ * @copyright  2026 David OC <davidherzlos@gmail.com>
+ * @author     David OC
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class behat_tool_behatcontrol extends behat_base {

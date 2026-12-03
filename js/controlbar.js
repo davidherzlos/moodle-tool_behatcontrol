@@ -27,7 +27,8 @@
  * what is about to happen, and what am I expected to do about it.
  *
  * @package    tool_behatcontrol
- * @author     David OC <davidherzlos@gmail.com>
+ * @copyright  2026 David OC <davidherzlos@gmail.com>
+ * @author     David OC
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
