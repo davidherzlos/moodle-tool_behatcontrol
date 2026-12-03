@@ -24,3 +24,4 @@
  */
 
 $string['pluginname'] = 'Behat execution control';
+$string['privacy:metadata'] = 'The Behat execution control plugin does not store any personal data.';

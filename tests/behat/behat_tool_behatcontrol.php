@@ -131,6 +131,7 @@ class behat_tool_behatcontrol extends behat_base {
                 "Scenarios without '@javascript' have no browser and are never paused.\n");
         } catch (Throwable $e) {
             // Never prevent a run from starting because of the control bar.
+            return;
         }
     }
 
