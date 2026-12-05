@@ -16,6 +16,9 @@
 
 namespace tool_behatcontrol;
 
+use tool_behatcontrol\local\storage\file_state_store;
+use tool_behatcontrol\local\storage\state_store;
+
 /**
  * Shared run state for the Behat execution control bar.
  *
@@ -24,7 +27,7 @@ namespace tool_behatcontrol;
  * that is already in progress.
  *
  * @package    tool_behatcontrol
- * @copyright  2026 David OC <davidherzlos@gmail.com>
+ * @copyright  2026 David OC <davidhe.zlos@gmail.com>
  * @author     David OC
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
@@ -71,32 +74,21 @@ class state {
     /**
      * Path of the state file.
      *
-     * Deliberately in the *parent* of the Behat dataroot, alongside Behat's own run_environment.json.
-     * $CFG->behat_dataroot itself is not usable: testing_util::reset_dataroot() unlinks everything there
-     * that is not in behat_util::$datarootskiponreset ('behat' and 'behattestdir.txt'), and it runs
-     * before every scenario, so the state would be wiped part way through a run.
-     *
-     * Both paths are already resolved by behat_update_vars_for_process() (lib/behat/lib.php), which
-     * setup.php calls whenever the behat_* settings exist. The value is therefore the same seen from
-     * inside a Behat run and from a plain CLI script.
-     *
      * @return string
      */
     public static function filepath(): string {
-        global $CFG;
+        return file_state_store::default_path();
+    }
 
-        if (!empty($CFG->behat_dataroot_parent)) {
-            $directory = $CFG->behat_dataroot_parent;
-        } else if (!empty($CFG->behat_dataroot)) {
-            $directory = dirname($CFG->behat_dataroot);
-        } else {
-            $directory = $CFG->dataroot;
-        }
-
-        // Parallel runs share that parent directory, so they must not share a state file.
-        $suffix = empty($CFG->behatrunprocess) ? '' : (int) $CFG->behatrunprocess;
-
-        return $directory . '/behatcontrol' . $suffix . '.json';
+    /**
+     * The store holding the state.
+     *
+     * Made again on every call, so the path always follows the current $CFG, as before.
+     *
+     * @return state_store
+     */
+    protected static function store(): state_store {
+        return new file_state_store(self::filepath());
     }
 
     /**
@@ -105,25 +97,11 @@ class state {
      * @return array
      */
     public static function read(): array {
-        $file = self::filepath();
-        if (!is_readable($file)) {
-            return self::DEFAULTS;
-        }
-
-        $decoded = json_decode((string) @file_get_contents($file), true);
-        if (!is_array($decoded)) {
-            return self::DEFAULTS;
-        }
-
-        return array_merge(self::DEFAULTS, $decoded);
+        return array_merge(self::DEFAULTS, self::store()->load());
     }
 
     /**
-     * Replace the state file wholesale.
-     *
-     * Written to a temporary file and renamed so a concurrent reader never sees a half-written file.
-     * The permissive mode is deliberate: the Behat process and a CLI invocation are often different
-     * users (www-data and root) and both need to write here.
+     * Replace the saved state wholesale.
      *
      * @param array $values
      * @return array The values as written.
@@ -131,13 +109,7 @@ class state {
     public static function write(array $values): array {
         $values = array_merge(self::DEFAULTS, array_intersect_key($values, self::DEFAULTS));
         $values['updated'] = time();
-
-        $file = self::filepath();
-        $temp = $file . '.' . getmypid() . '.tmp';
-        if (@file_put_contents($temp, json_encode($values, JSON_PRETTY_PRINT)) !== false) {
-            @rename($temp, $file);
-            @chmod($file, 0666);
-        }
+        self::store()->save($values);
 
         return $values;
     }
