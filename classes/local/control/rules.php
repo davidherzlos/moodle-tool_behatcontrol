@@ -67,6 +67,34 @@ class rules {
     }
 
     /**
+     * Whether a MOODLE_BEHAT_CONTROL value switches the bar on.
+     *
+     * Deliberately the whole of the configuration story: with the variable unset the hooks return on
+     * their first line and the plugin has no effect at all. There is no persistent setting anywhere, so
+     * a control bar can never be left armed for a run -- or a colleague, or CI -- that did not ask for it.
+     * Only an "off" word switches it off; any other value switches it on.
+     *
+     * @param string $value The value of the variable, or '' when it is not set.
+     * @return bool
+     */
+    public static function enabled_by_setting(string $value): bool {
+        return !in_array(strtolower(trim($value)), ['', '0', 'off', 'false', 'no'], true);
+    }
+
+    /**
+     * The fields a new run starts with.
+     *
+     * Enabling always starts paused at the first step, which is the reason for enabling it. Slow-mo,
+     * breakpoints and pause-on-fail are then set from the bar itself before pressing play.
+     *
+     * @param bool $enabled Whether the bar is on for this run.
+     * @return array
+     */
+    public static function start_of_run(bool $enabled): array {
+        return ['enabled' => $enabled, 'state' => $enabled ? self::PAUSED : self::PLAYING];
+    }
+
+    /**
      * The state after "I take control of the behat run": the bar is on and the run pauses.
      *
      * @param array $state

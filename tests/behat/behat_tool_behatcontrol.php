@@ -58,6 +58,9 @@ class behat_tool_behatcontrol extends behat_base {
     /** @var int Microseconds between polls of the browser and the state file while paused. */
     public const POLL_INTERVAL = 200000;
 
+    /** @var string The environment variable that switches the control bar on for a run. */
+    public const CONTROL_VARIABLE = 'MOODLE_BEHAT_CONTROL';
+
     /** @var int Must match VERSION in js/controlbar.js, so a stale bar is replaced after an update. */
     public const JS_VERSION = 6;
 
@@ -126,7 +129,9 @@ class behat_tool_behatcontrol extends behat_base {
         self::$initialised = true;
 
         try {
-            $state = self::behatcontrol_state()->init_for_run();
+            $enabled = rules::enabled_by_setting((string) getenv(self::CONTROL_VARIABLE));
+            // Written whole rather than merged: a leftover 'paused' would otherwise freeze this run.
+            $state = self::behatcontrol_state()->write(rules::start_of_run($enabled));
             if (empty($state['enabled'])) {
                 return;
             }

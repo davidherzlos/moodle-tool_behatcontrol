@@ -124,6 +124,44 @@ final class rules_test extends \basic_testcase {
     }
 
     /**
+     * The MOODLE_BEHAT_CONTROL value switches the bar off only with an "off" word.
+     *
+     * @dataProvider enabled_by_setting_provider
+     * @param string $value The value of the setting.
+     * @param bool $enabled Whether the bar is expected to be on.
+     */
+    #[DataProvider('enabled_by_setting_provider')]
+    public function test_enabled_by_setting(string $value, bool $enabled): void {
+        $this->assertSame($enabled, rules::enabled_by_setting($value));
+    }
+
+    /**
+     * Data provider for test_enabled_by_setting().
+     *
+     * @return array
+     */
+    public static function enabled_by_setting_provider(): array {
+        return [
+            'Empty, also what an unset variable gives' => ['', false],
+            'Zero' => ['0', false],
+            'Off' => ['off', false],
+            'False, in capitals' => ['FALSE', false],
+            'No, with spaces' => [' no ', false],
+            'One' => ['1', true],
+            'On' => ['on', true],
+            'Anything else' => ['please', true],
+        ];
+    }
+
+    /**
+     * A run with the bar on starts paused; without it, it just plays.
+     */
+    public function test_start_of_run(): void {
+        $this->assertSame(['enabled' => true, 'state' => rules::PAUSED], rules::start_of_run(true));
+        $this->assertSame(['enabled' => false, 'state' => rules::PLAYING], rules::start_of_run(false));
+    }
+
+    /**
      * Taking control turns the bar on and pauses, keeping everything else.
      */
     public function test_take_control(): void {

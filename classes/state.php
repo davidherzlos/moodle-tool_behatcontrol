@@ -135,31 +135,6 @@ class state {
     }
 
     /**
-     * Create the state file for a new run, from the one and only switch.
-     *
-     * Called from the BeforeSuite hook. Deliberately the whole of the configuration story: with
-     * MOODLE_BEHAT_CONTROL unset the hooks return on their first line and the plugin has no effect at
-     * all. There is no persistent setting anywhere, so a control bar can never be left armed for a run
-     * -- or a colleague, or CI -- that did not ask for it.
-     *
-     * Enabling always starts paused at the first step, which is the reason for enabling it. Slow-mo,
-     * breakpoints and pause-on-fail are then set from the bar itself before pressing play.
-     *
-     * Resetting every run also matters: a leftover 'paused' would otherwise freeze the next one.
-     *
-     * @return array
-     */
-    public function init_for_run(): array {
-        $requested = strtolower(trim((string) getenv('MOODLE_BEHAT_CONTROL')));
-        $enabled = !in_array($requested, ['', '0', 'off', 'false', 'no'], true);
-
-        return $this->write([
-            'enabled' => $enabled,
-            'state' => $enabled ? rules::PAUSED : rules::PLAYING,
-        ]);
-    }
-
-    /**
      * Whether the control bar should do anything at all in this run.
      *
      * @return bool
