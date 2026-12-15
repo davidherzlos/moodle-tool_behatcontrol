@@ -34,6 +34,7 @@ use Behat\Behat\Hook\Scope\BeforeStepScope;
 use Behat\Mink\Exception\ExpectationException;
 use Behat\Testwork\Hook\Scope\BeforeSuiteScope;
 use Behat\Testwork\Tester\Result\TestResult;
+use tool_behatcontrol\local\control\command;
 use tool_behatcontrol\local\control\rules;
 use tool_behatcontrol\state;
 
@@ -403,7 +404,9 @@ class behat_tool_behatcontrol extends behat_base {
             ] + $stepinfo);
 
             if ($commands) {
-                $state = self::behatcontrol_state()->apply_commands($commands);
+                $state = self::behatcontrol_state()->change(
+                    fn(array $current) => rules::apply_commands($current, command::from_list($commands))
+                );
             }
 
             if ($state['state'] === rules::ABORTED) {

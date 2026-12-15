@@ -65,4 +65,56 @@ class rules {
             return false;
         }
     }
+
+    /**
+     * The state after one command from the control bar or the CLI.
+     *
+     * Unknown commands change nothing.
+     *
+     * @param array $state
+     * @param command $command
+     * @return array
+     */
+    public static function apply_command(array $state, command $command): array {
+        switch ($command->name) {
+            case command::PLAY:
+                $state['state'] = self::PLAYING;
+                break;
+            case command::PAUSE:
+                $state['state'] = self::PAUSED;
+                break;
+            case command::NEXT:
+                $state['state'] = self::STEP;
+                break;
+            case command::ABORT:
+                $state['state'] = self::ABORTED;
+                break;
+            case command::SPEED:
+                $state['speed'] = max(0, (int) $command->value);
+                break;
+            case command::BREAK:
+                $state['break'] = trim($command->value);
+                break;
+            case command::PAUSEONFAIL:
+                $state['pauseonfail'] = !empty($command->value) && $command->value !== 'false';
+                break;
+        }
+
+        return $state;
+    }
+
+    /**
+     * The state after several commands, applied in the order they were sent.
+     *
+     * @param array $state
+     * @param command[] $commands
+     * @return array
+     */
+    public static function apply_commands(array $state, array $commands): array {
+        foreach ($commands as $command) {
+            $state = self::apply_command($state, $command);
+        }
+
+        return $state;
+    }
 }

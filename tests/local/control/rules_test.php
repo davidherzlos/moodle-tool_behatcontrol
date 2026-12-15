@@ -69,4 +69,67 @@ final class rules_test extends \basic_testcase {
             'Contains the delimiter' => ['a~b+', 'xa~bbb', true],
         ];
     }
+
+    /**
+     * Commands change only their own field, in order, and unknown ones change nothing.
+     *
+     * @dataProvider apply_commands_provider
+     * @param command[] $commands The commands, in the order they were sent.
+     * @param array $changes The fields expected to change.
+     */
+    #[DataProvider('apply_commands_provider')]
+    public function test_apply_commands(array $commands, array $changes): void {
+        $start = self::start();
+
+        $this->assertSame(array_merge($start, $changes), rules::apply_commands($start, $commands));
+    }
+
+    /**
+     * Data provider for test_apply_commands().
+     *
+     * @return array
+     */
+    public static function apply_commands_provider(): array {
+        return [
+            'No commands' => [[], []],
+            'Play' => [[new command(command::PLAY)], ['state' => rules::PLAYING]],
+            'Pause' => [[new command(command::PLAY), new command(command::PAUSE)], ['state' => rules::PAUSED]],
+            'Next' => [[new command(command::NEXT)], ['state' => rules::STEP]],
+            'Abort' => [[new command(command::ABORT)], ['state' => rules::ABORTED]],
+            'Last one wins' => [[new command(command::ABORT), new command(command::PLAY)], ['state' => rules::PLAYING]],
+            'Speed' => [[new command(command::SPEED, '500')], ['speed' => 500]],
+            'Negative speed' => [[new command(command::SPEED, '-5')], ['speed' => 0]],
+            'Speed that is not a number' => [[new command(command::SPEED, 'fast')], ['speed' => 0]],
+            'Break, trimmed' => [[new command(command::BREAK, ' I press ')], ['break' => 'I press']],
+            'Break with a colon' => [[new command(command::BREAK, 'a:b')], ['break' => 'a:b']],
+            'Clear break' => [[new command(command::BREAK)], ['break' => '']],
+            'Pause on fail, on' => [[new command(command::PAUSEONFAIL), new command(command::PAUSEONFAIL, '1')],
+                ['pauseonfail' => true]],
+            'Pause on fail, empty' => [[new command(command::PAUSEONFAIL)], ['pauseonfail' => false]],
+            'Pause on fail, zero' => [[new command(command::PAUSEONFAIL, '0')], ['pauseonfail' => false]],
+            'Pause on fail, false' => [[new command(command::PAUSEONFAIL, 'false')], ['pauseonfail' => false]],
+            'Unknown command' => [[new command('dance', 'x')], []],
+        ];
+    }
+
+    /**
+     * A single command gives the same result as a list holding only that command.
+     */
+    public function test_apply_command(): void {
+        $start = self::start();
+        $command = new command(command::SPEED, '250');
+
+        $this->assertSame(rules::apply_commands($start, [$command]), rules::apply_command($start, $command));
+        $this->assertSame(250, rules::apply_command($start, $command)['speed']);
+    }
+
+    /**
+     * A state to start from, with a field no command touches.
+     *
+     * @return array
+     */
+    private static function start(): array {
+        return ['state' => rules::PAUSED, 'speed' => 100, 'break' => 'old', 'pauseonfail' => true,
+            'scenario' => 'Not touched by commands'];
+    }
 }

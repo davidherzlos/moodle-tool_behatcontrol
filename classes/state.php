@@ -16,7 +16,6 @@
 
 namespace tool_behatcontrol;
 
-use tool_behatcontrol\local\control\command;
 use tool_behatcontrol\local\control\rules;
 use tool_behatcontrol\local\storage\file_state_store;
 use tool_behatcontrol\local\storage\state_store;
@@ -176,43 +175,5 @@ class state {
      */
     public function enable_and_pause(): array {
         return $this->update(['enabled' => true, 'state' => rules::PAUSED]);
-    }
-
-    /**
-     * Apply commands queued up by the buttons in the browser.
-     *
-     * @param array $commands Command strings, optionally with a ":value" suffix.
-     * @return array The full state after the commands.
-     */
-    public function apply_commands(array $commands): array {
-        $current = $this->read();
-
-        foreach (command::from_list($commands) as $command) {
-            switch ($command->name) {
-                case command::PLAY:
-                    $current['state'] = rules::PLAYING;
-                    break;
-                case command::PAUSE:
-                    $current['state'] = rules::PAUSED;
-                    break;
-                case command::NEXT:
-                    $current['state'] = rules::STEP;
-                    break;
-                case command::ABORT:
-                    $current['state'] = rules::ABORTED;
-                    break;
-                case command::SPEED:
-                    $current['speed'] = max(0, (int) $command->value);
-                    break;
-                case command::BREAK:
-                    $current['break'] = trim($command->value);
-                    break;
-                case command::PAUSEONFAIL:
-                    $current['pauseonfail'] = !empty($command->value) && $command->value !== 'false';
-                    break;
-            }
-        }
-
-        return $this->write($current);
     }
 }
