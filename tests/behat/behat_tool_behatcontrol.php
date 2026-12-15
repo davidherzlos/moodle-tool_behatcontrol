@@ -34,6 +34,7 @@ use Behat\Behat\Hook\Scope\BeforeStepScope;
 use Behat\Mink\Exception\ExpectationException;
 use Behat\Testwork\Hook\Scope\BeforeSuiteScope;
 use Behat\Testwork\Tester\Result\TestResult;
+use tool_behatcontrol\local\control\rules;
 use tool_behatcontrol\state;
 
 /**
@@ -381,7 +382,7 @@ class behat_tool_behatcontrol extends behat_base {
         $state = self::behatcontrol_state()->update($stepinfo + ($forcestate ? ['state' => $forcestate] : []));
 
         // A breakpoint only ever pauses; it must not restart a run the user has already paused.
-        if ($state['state'] === state::PLAYING && state::matches_break($state['break'], $stepinfo['steptext'])) {
+        if ($state['state'] === state::PLAYING && rules::matches_break($state['break'], $stepinfo['steptext'])) {
             $state = self::behatcontrol_state()->update(['state' => state::PAUSED]);
         }
 

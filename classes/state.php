@@ -223,31 +223,4 @@ class state {
 
         return $this->write($current);
     }
-
-    /**
-     * Whether a step should trigger the configured breakpoint.
-     *
-     * The pattern is matched literally first, then as a regular expression if it looks like one and
-     * compiles. An unparseable pattern must not be allowed to break the run.
-     *
-     * @param string $pattern
-     * @param string $steptext
-     * @return bool
-     */
-    public static function matches_break(string $pattern, string $steptext): bool {
-        $pattern = trim($pattern);
-        if ($pattern === '' || $steptext === '') {
-            return false;
-        }
-
-        if (stripos($steptext, $pattern) !== false) {
-            return true;
-        }
-
-        try {
-            return @preg_match('~' . str_replace('~', '\~', $pattern) . '~i', $steptext) === 1;
-        } catch (\Throwable $e) {
-            return false;
-        }
-    }
 }
