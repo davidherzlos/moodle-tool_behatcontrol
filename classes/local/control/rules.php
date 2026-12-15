@@ -67,6 +67,16 @@ class rules {
     }
 
     /**
+     * The state after "I take control of the behat run": the bar is on and the run pauses.
+     *
+     * @param array $state
+     * @return array
+     */
+    public static function take_control(array $state): array {
+        return array_merge($state, ['enabled' => true, 'state' => self::PAUSED]);
+    }
+
+    /**
      * The state after one command from the control bar or the CLI.
      *
      * Unknown commands change nothing.

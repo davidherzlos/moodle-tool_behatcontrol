@@ -124,6 +124,18 @@ final class rules_test extends \basic_testcase {
     }
 
     /**
+     * Taking control turns the bar on and pauses, keeping everything else.
+     */
+    public function test_take_control(): void {
+        $start = ['enabled' => false, 'state' => rules::PLAYING, 'speed' => 250, 'break' => 'x'];
+
+        $this->assertSame(
+            ['enabled' => true, 'state' => rules::PAUSED, 'speed' => 250, 'break' => 'x'],
+            rules::take_control($start)
+        );
+    }
+
+    /**
      * A state to start from, with a field no command touches.
      *
      * @return array

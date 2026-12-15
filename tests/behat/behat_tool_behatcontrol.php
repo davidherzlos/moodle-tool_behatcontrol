@@ -299,7 +299,7 @@ class behat_tool_behatcontrol extends behat_base {
             );
         }
 
-        self::behatcontrol_state()->enable_and_pause();
+        self::behatcontrol_state()->change(fn(array $current) => rules::take_control($current));
 
         $aborted = $this->behatcontrol_wait([
             'keyword' => '',

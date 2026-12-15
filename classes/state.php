@@ -167,13 +167,4 @@ class state {
     public function enabled(): bool {
         return !empty($this->read()['enabled']);
     }
-
-    /**
-     * Turn the bar on mid-run and pause immediately, for the "I take control of the behat run" step.
-     *
-     * @return array
-     */
-    public function enable_and_pause(): array {
-        return $this->update(['enabled' => true, 'state' => rules::PAUSED]);
-    }
 }
