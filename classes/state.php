@@ -27,7 +27,7 @@ use tool_behatcontrol\local\storage\state_store;
  * that is already in progress.
  *
  * @package    tool_behatcontrol
- * @copyright  2026 David OC <davidhe.zlos@gmail.com>
+ * @copyright  2026 David OC <davidherzlos@gmail.com>
  * @author     David OC
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
@@ -81,14 +81,23 @@ class state {
     }
 
     /**
-     * The store holding the state.
+     * Constructor.
      *
-     * Made again on every call, so the path always follows the current $CFG, as before.
-     *
-     * @return state_store
+     * @param state_store $store Where the state is saved.
      */
-    protected static function store(): state_store {
-        return new file_state_store(self::filepath());
+    public function __construct(
+        /** @var state_store Where the state is saved. */
+        protected readonly state_store $store,
+    ) {
+    }
+
+    /**
+     * The state of this Behat run, saved in the usual JSON file.
+     *
+     * @return self
+     */
+    public static function from_default_store(): self {
+        return new self(new file_state_store(self::filepath()));
     }
 
     /**
@@ -96,8 +105,8 @@ class state {
      *
      * @return array
      */
-    public static function read(): array {
-        return array_merge(self::DEFAULTS, self::store()->load());
+    public function read(): array {
+        return array_merge(self::DEFAULTS, $this->store->load());
     }
 
     /**
@@ -106,10 +115,10 @@ class state {
      * @param array $values
      * @return array The values as written.
      */
-    public static function write(array $values): array {
+    public function write(array $values): array {
         $values = array_merge(self::DEFAULTS, array_intersect_key($values, self::DEFAULTS));
         $values['updated'] = time();
-        self::store()->save($values);
+        $this->store->save($values);
 
         return $values;
     }
@@ -120,8 +129,8 @@ class state {
      * @param array $changes
      * @return array The full state after the change.
      */
-    public static function update(array $changes): array {
-        return self::write(array_merge(self::read(), $changes));
+    public function update(array $changes): array {
+        return $this->write(array_merge($this->read(), $changes));
     }
 
     /**
@@ -139,11 +148,11 @@ class state {
      *
      * @return array
      */
-    public static function init_for_run(): array {
+    public function init_for_run(): array {
         $requested = strtolower(trim((string) getenv('MOODLE_BEHAT_CONTROL')));
         $enabled = !in_array($requested, ['', '0', 'off', 'false', 'no'], true);
 
-        return self::write([
+        return $this->write([
             'enabled' => $enabled,
             'state' => $enabled ? self::PAUSED : self::PLAYING,
         ]);
@@ -154,8 +163,8 @@ class state {
      *
      * @return bool
      */
-    public static function enabled(): bool {
-        return !empty(self::read()['enabled']);
+    public function enabled(): bool {
+        return !empty($this->read()['enabled']);
     }
 
     /**
@@ -163,8 +172,8 @@ class state {
      *
      * @return array
      */
-    public static function enable_and_pause(): array {
-        return self::update(['enabled' => true, 'state' => self::PAUSED]);
+    public function enable_and_pause(): array {
+        return $this->update(['enabled' => true, 'state' => self::PAUSED]);
     }
 
     /**
@@ -173,8 +182,8 @@ class state {
      * @param array $commands Command strings, optionally with a ":value" suffix.
      * @return array The full state after the commands.
      */
-    public static function apply_commands(array $commands): array {
-        $current = self::read();
+    public function apply_commands(array $commands): array {
+        $current = $this->read();
 
         foreach ($commands as $command) {
             if (!is_string($command)) {
@@ -212,7 +221,7 @@ class state {
             }
         }
 
-        return self::write($current);
+        return $this->write($current);
     }
 
     /**

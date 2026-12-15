@@ -77,9 +77,11 @@ if (($position = strpos($action, '=')) !== false) {
     $action = substr($action, 0, $position);
 }
 
+$state = state::from_default_store();
+
 switch ($action) {
     case 'status':
-        $current = state::read();
+        $current = $state->read();
         cli_writeln('State file:  ' . state::filepath() .
             (is_readable(state::filepath()) ? '' : ' (does not exist yet)'));
         cli_writeln('Enabled:     ' . (!empty($current['enabled']) ? 'yes' : 'no'));
@@ -105,14 +107,14 @@ switch ($action) {
     case 'pause':
     case 'next':
     case 'abort':
-        state::apply_commands([$action]);
+        $state->apply_commands([$action]);
         cli_writeln("Behat control: {$action}.");
         break;
 
     case 'speed':
     case 'break':
     case 'pauseonfail':
-        state::apply_commands(["{$action}:{$value}"]);
+        $state->apply_commands(["{$action}:{$value}"]);
         cli_writeln("Behat control: {$action} set to '{$value}'.");
         break;
 
