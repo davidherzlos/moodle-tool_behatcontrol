@@ -16,6 +16,7 @@
 
 namespace tool_behatcontrol;
 
+use tool_behatcontrol\local\control\command;
 use tool_behatcontrol\local\control\rules;
 use tool_behatcontrol\local\storage\file_state_store;
 use tool_behatcontrol\local\storage\state_store;
@@ -186,38 +187,28 @@ class state {
     public function apply_commands(array $commands): array {
         $current = $this->read();
 
-        foreach ($commands as $command) {
-            if (!is_string($command)) {
-                continue;
-            }
-
-            $value = '';
-            if (($position = strpos($command, ':')) !== false) {
-                $value = substr($command, $position + 1);
-                $command = substr($command, 0, $position);
-            }
-
-            switch (trim($command)) {
-                case 'play':
+        foreach (command::from_list($commands) as $command) {
+            switch ($command->name) {
+                case command::PLAY:
                     $current['state'] = rules::PLAYING;
                     break;
-                case 'pause':
+                case command::PAUSE:
                     $current['state'] = rules::PAUSED;
                     break;
-                case 'next':
+                case command::NEXT:
                     $current['state'] = rules::STEP;
                     break;
-                case 'abort':
+                case command::ABORT:
                     $current['state'] = rules::ABORTED;
                     break;
-                case 'speed':
-                    $current['speed'] = max(0, (int) $value);
+                case command::SPEED:
+                    $current['speed'] = max(0, (int) $command->value);
                     break;
-                case 'break':
-                    $current['break'] = trim($value);
+                case command::BREAK:
+                    $current['break'] = trim($command->value);
                     break;
-                case 'pauseonfail':
-                    $current['pauseonfail'] = !empty($value) && $value !== 'false';
+                case command::PAUSEONFAIL:
+                    $current['pauseonfail'] = !empty($command->value) && $command->value !== 'false';
                     break;
             }
         }
