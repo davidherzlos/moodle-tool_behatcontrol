@@ -27,6 +27,18 @@ namespace tool_behatcontrol\local\control;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class rules {
+    /** @var string Steps run one after the other. */
+    public const PLAYING = 'playing';
+
+    /** @var string Execution is frozen before the next step. */
+    public const PAUSED = 'paused';
+
+    /** @var string Run exactly one step, then return to PAUSED. */
+    public const STEP = 'step';
+
+    /** @var string The user asked for the run to stop. */
+    public const ABORTED = 'aborted';
+
     /**
      * Whether a step should trigger the configured breakpoint.
      *

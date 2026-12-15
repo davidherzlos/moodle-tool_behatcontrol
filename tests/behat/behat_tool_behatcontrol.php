@@ -276,7 +276,7 @@ class behat_tool_behatcontrol extends behat_base {
                 'stepindex' => self::$stepindex,
                 'totalsteps' => self::$totalsteps,
                 'scenarionumber' => self::$scenarionumber,
-            ], state::PAUSED);
+            ], rules::PAUSED);
         } catch (Throwable $e) {
             return;
         }
@@ -382,8 +382,8 @@ class behat_tool_behatcontrol extends behat_base {
         $state = self::behatcontrol_state()->update($stepinfo + ($forcestate ? ['state' => $forcestate] : []));
 
         // A breakpoint only ever pauses; it must not restart a run the user has already paused.
-        if ($state['state'] === state::PLAYING && rules::matches_break($state['break'], $stepinfo['steptext'])) {
-            $state = self::behatcontrol_state()->update(['state' => state::PAUSED]);
+        if ($state['state'] === rules::PLAYING && rules::matches_break($state['break'], $stepinfo['steptext'])) {
+            $state = self::behatcontrol_state()->update(['state' => rules::PAUSED]);
         }
 
         while (true) {
@@ -406,13 +406,13 @@ class behat_tool_behatcontrol extends behat_base {
                 $state = self::behatcontrol_state()->apply_commands($commands);
             }
 
-            if ($state['state'] === state::ABORTED) {
+            if ($state['state'] === rules::ABORTED) {
                 return true;
             }
 
-            if ($state['state'] === state::STEP) {
+            if ($state['state'] === rules::STEP) {
                 // Consume the single step, so the next one pauses again.
-                self::behatcontrol_state()->update(['state' => state::PAUSED]);
+                self::behatcontrol_state()->update(['state' => rules::PAUSED]);
 
                 // Tell the bar the step is now executing. Without this it would still be rendered as
                 // paused, leaving its buttons as hit-test targets, and Selenium would refuse to click a
@@ -421,12 +421,12 @@ class behat_tool_behatcontrol extends behat_base {
                 return false;
             }
 
-            if ($state['state'] === state::PLAYING) {
+            if ($state['state'] === rules::PLAYING) {
                 // Same reason as the STEP branch above. On the first step after the user presses play
                 // the bar is still drawn as paused, because that is the state the sync above carried,
                 // so its controls and log are live hit-test targets while that step runs. Only resend
                 // when the state actually changed, to keep continuous playback at one round trip.
-                if ($sentstate !== state::PLAYING) {
+                if ($sentstate !== rules::PLAYING) {
                     $this->behatcontrol_sync(['state' => 'running'] + $stepinfo);
                 }
                 if ((int) $state['speed'] > 0) {

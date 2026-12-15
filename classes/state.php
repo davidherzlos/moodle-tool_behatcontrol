@@ -16,6 +16,7 @@
 
 namespace tool_behatcontrol;
 
+use tool_behatcontrol\local\control\rules;
 use tool_behatcontrol\local\storage\file_state_store;
 use tool_behatcontrol\local\storage\state_store;
 
@@ -32,23 +33,11 @@ use tool_behatcontrol\local\storage\state_store;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class state {
-    /** @var string Steps run one after the other. */
-    public const PLAYING = 'playing';
-
-    /** @var string Execution is frozen before the next step. */
-    public const PAUSED = 'paused';
-
-    /** @var string Run exactly one step, then return to PAUSED. */
-    public const STEP = 'step';
-
-    /** @var string The user asked for the run to stop. */
-    public const ABORTED = 'aborted';
-
     /** @var array Every field the state file can hold, with its default. */
     public const DEFAULTS = [
         // Behaviour.
         'enabled' => false,
-        'state' => self::PLAYING,
+        'state' => rules::PLAYING,
         'speed' => 0,
         'pauseonfail' => false,
         'break' => '',
@@ -124,13 +113,25 @@ class state {
     }
 
     /**
+     * Load the state, let a rule turn it into the new one, and save the result.
+     *
+     * The single place where the state is read, changed and written back.
+     *
+     * @param callable $rule Takes the current state array and returns the new one.
+     * @return array The state as saved.
+     */
+    public function change(callable $rule): array {
+        return $this->write($rule($this->read()));
+    }
+
+    /**
      * Merge a partial set of changes into the state file.
      *
      * @param array $changes
      * @return array The full state after the change.
      */
     public function update(array $changes): array {
-        return $this->write(array_merge($this->read(), $changes));
+        return $this->change(fn(array $current) => array_merge($current, $changes));
     }
 
     /**
@@ -154,7 +155,7 @@ class state {
 
         return $this->write([
             'enabled' => $enabled,
-            'state' => $enabled ? self::PAUSED : self::PLAYING,
+            'state' => $enabled ? rules::PAUSED : rules::PLAYING,
         ]);
     }
 
@@ -173,7 +174,7 @@ class state {
      * @return array
      */
     public function enable_and_pause(): array {
-        return $this->update(['enabled' => true, 'state' => self::PAUSED]);
+        return $this->update(['enabled' => true, 'state' => rules::PAUSED]);
     }
 
     /**
@@ -198,16 +199,16 @@ class state {
 
             switch (trim($command)) {
                 case 'play':
-                    $current['state'] = self::PLAYING;
+                    $current['state'] = rules::PLAYING;
                     break;
                 case 'pause':
-                    $current['state'] = self::PAUSED;
+                    $current['state'] = rules::PAUSED;
                     break;
                 case 'next':
-                    $current['state'] = self::STEP;
+                    $current['state'] = rules::STEP;
                     break;
                 case 'abort':
-                    $current['state'] = self::ABORTED;
+                    $current['state'] = rules::ABORTED;
                     break;
                 case 'speed':
                     $current['speed'] = max(0, (int) $value);
