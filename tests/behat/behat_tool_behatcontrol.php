@@ -110,6 +110,8 @@ class behat_tool_behatcontrol extends behat_base {
     /** @var state|null The run state, shared by every scenario of this process. */
     protected static $state = null;
 
+    // The Moodle coding style accepts the other Behat hook tags, but not @BeforeSuite, which Behat needs here.
+    // phpcs:disable moodle.Commenting.ValidTags.Invalid
     /**
      * Reset the control state for this run.
      *
@@ -144,6 +146,7 @@ class behat_tool_behatcontrol extends behat_base {
             return;
         }
     }
+    // phpcs:enable moodle.Commenting.ValidTags.Invalid
 
     /**
      * Remember the scenario title and restart the step counter.
