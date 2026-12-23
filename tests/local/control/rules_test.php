@@ -19,6 +19,7 @@ namespace tool_behatcontrol\local\control;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 
+#[CoversClass(rules::class)]
 /**
  * Tests for the rules that control a Behat run.
  *
@@ -31,7 +32,6 @@ use PHPUnit\Framework\Attributes\DataProvider;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @covers     \tool_behatcontrol\local\control\rules
  */
-#[CoversClass(rules::class)]
 final class rules_test extends \basic_testcase {
     /**
      * Breakpoints match plain text or a regular expression.

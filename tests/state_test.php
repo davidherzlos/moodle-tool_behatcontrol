@@ -24,6 +24,7 @@ defined('MOODLE_INTERNAL') || die();
 
 require_once(__DIR__ . '/fixtures/memory_state_store.php');
 
+#[CoversClass(state::class)]
 /**
  * Tests for the run state: what is read, written and changed, whatever store holds it.
  *
@@ -36,7 +37,6 @@ require_once(__DIR__ . '/fixtures/memory_state_store.php');
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @covers     \tool_behatcontrol\state
  */
-#[CoversClass(state::class)]
 final class state_test extends \advanced_testcase {
     /** @var memory_state_store Where the state under test is kept. */
     private memory_state_store $store;

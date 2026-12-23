@@ -19,6 +19,7 @@ namespace tool_behatcontrol\local\control;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 
+#[CoversClass(command::class)]
 /**
  * Tests for the commands sent by the control bar and the CLI.
  *
@@ -31,7 +32,6 @@ use PHPUnit\Framework\Attributes\DataProvider;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @covers     \tool_behatcontrol\local\control\command
  */
-#[CoversClass(command::class)]
 final class command_test extends \basic_testcase {
     /**
      * A command is built directly from a name and a value.

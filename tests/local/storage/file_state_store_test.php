@@ -18,6 +18,7 @@ namespace tool_behatcontrol\local\storage;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 
+#[CoversClass(file_state_store::class)]
 /**
  * Tests for the JSON file that the Behat run and the CLI share.
  *
@@ -30,7 +31,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @covers     \tool_behatcontrol\local\storage\file_state_store
  */
-#[CoversClass(file_state_store::class)]
 final class file_state_store_test extends \advanced_testcase {
     /** @var string Path of the file under test, in a folder of its own. */
     private string $path;
