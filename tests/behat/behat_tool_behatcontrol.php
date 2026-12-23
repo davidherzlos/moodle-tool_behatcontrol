@@ -34,6 +34,8 @@ use Behat\Behat\Hook\Scope\BeforeStepScope;
 use Behat\Mink\Exception\ExpectationException;
 use Behat\Testwork\Hook\Scope\BeforeSuiteScope;
 use Behat\Testwork\Tester\Result\TestResult;
+use tool_behatcontrol\local\browser\bar;
+use tool_behatcontrol\local\browser\mink_bar;
 use tool_behatcontrol\local\control\command;
 use tool_behatcontrol\local\control\rules;
 use tool_behatcontrol\state;
@@ -61,17 +63,11 @@ class behat_tool_behatcontrol extends behat_base {
     /** @var string The environment variable that switches the control bar on for a run. */
     public const CONTROL_VARIABLE = 'MOODLE_BEHAT_CONTROL';
 
-    /** @var int Must match VERSION in js/controlbar.js, so a stale bar is replaced after an update. */
-    public const JS_VERSION = 6;
-
     /** @var int Step counter within the current scenario. */
     protected static $stepindex = 0;
 
     /** @var string Title of the scenario being executed; BeforeStepScope does not expose it. */
     protected static $scenarioname = '';
-
-    /** @var string|null Cached contents of js/controlbar.js. */
-    protected static $js = null;
 
     /** @var bool Whether this scenario has already been reported as having no browser. */
     protected static $nobrowsernoticed = false;
@@ -91,9 +87,6 @@ class behat_tool_behatcontrol extends behat_base {
     /** @var float Seconds spent executing steps, excluding time spent paused. */
     protected static $runtime = 0.0;
 
-    /** @var bool Whether the bar has been synced yet in this process. */
-    protected static $syncedonce = false;
-
     /** @var int How many executed steps to keep in the on-screen log. */
     public const LOG_LENGTH = 40;
 
@@ -109,6 +102,9 @@ class behat_tool_behatcontrol extends behat_base {
 
     /** @var state|null The run state, shared by every scenario of this process. */
     protected static $state = null;
+
+    /** @var bar|null The control bar in the browser, shared by every scenario of this process. */
+    protected static $bar = null;
 
     // The Moodle coding style accepts the other Behat hook tags, but not @BeforeSuite, which Behat needs here.
     // phpcs:disable moodle.Commenting.ValidTags.Invalid
@@ -339,6 +335,19 @@ class behat_tool_behatcontrol extends behat_base {
     }
 
     /**
+     * The control bar in the browser, created on first use.
+     *
+     * @return bar
+     */
+    protected function behatcontrol_bar(): bar {
+        if (self::$bar === null) {
+            self::$bar = new mink_bar($this->getMink());
+        }
+
+        return self::$bar;
+    }
+
+    /**
      * Whether the hooks should do anything for this step.
      *
      * @return bool
@@ -397,7 +406,7 @@ class behat_tool_behatcontrol extends behat_base {
 
         while (true) {
             $sentstate = $state['state'];
-            $commands = $this->behatcontrol_sync([
+            $commands = $this->behatcontrol_bar()->sync([
                 'state' => $state['state'],
                 'speed' => (int) $state['speed'],
                 'pauseonfail' => !empty($state['pauseonfail']),
@@ -428,7 +437,7 @@ class behat_tool_behatcontrol extends behat_base {
                 // Tell the bar the step is now executing. Without this it would still be rendered as
                 // paused, leaving its buttons as hit-test targets, and Selenium would refuse to click a
                 // page element underneath them with "element click intercepted".
-                $this->behatcontrol_sync(['state' => 'running'] + $stepinfo);
+                $this->behatcontrol_bar()->sync(['state' => 'running'] + $stepinfo);
                 return false;
             }
 
@@ -438,7 +447,7 @@ class behat_tool_behatcontrol extends behat_base {
                 // so its controls and log are live hit-test targets while that step runs. Only resend
                 // when the state actually changed, to keep continuous playback at one round trip.
                 if ($sentstate !== rules::PLAYING) {
-                    $this->behatcontrol_sync(['state' => 'running'] + $stepinfo);
+                    $this->behatcontrol_bar()->sync(['state' => 'running'] + $stepinfo);
                 }
                 if ((int) $state['speed'] > 0) {
                     usleep((int) $state['speed'] * 1000);
@@ -453,59 +462,6 @@ class behat_tool_behatcontrol extends behat_base {
             // Re-read so that changes made by cli/control.php are picked up too.
             $state = self::behatcontrol_state()->read();
         }
-    }
-
-    /**
-     * Push the state into the bar and return the commands the user queued up.
-     *
-     * Re-injects the bar when it is missing, which is the normal case after any page navigation.
-     *
-     * @param array $payload
-     * @return array Command strings.
-     */
-    protected function behatcontrol_sync(array $payload): array {
-        $session = $this->getSession();
-        if (!$session->isStarted()) {
-            return [];
-        }
-
-        // Clicks live in the browser's localStorage so they survive a navigation, which also means a
-        // click left unconsumed by an earlier run would be replayed into this one. Tell the bar to bin
-        // whatever is queued the first time this process talks to it.
-        if (!self::$syncedonce) {
-            self::$syncedonce = true;
-            $payload['reset'] = true;
-        }
-
-        $json = json_encode($payload, JSON_UNESCAPED_SLASHES);
-        $version = self::JS_VERSION;
-        $sync = "return (window.__behatctrl && window.__behatctrl.version === {$version})" .
-            " ? window.__behatctrl.sync({$json}) : null;";
-
-        $result = $session->evaluateScript($sync);
-        if ($result === null) {
-            $session->executeScript(self::behatcontrol_js());
-            $result = $session->evaluateScript($sync);
-        }
-
-        if (!is_array($result) || empty($result['commands']) || !is_array($result['commands'])) {
-            return [];
-        }
-
-        return $result['commands'];
-    }
-
-    /**
-     * The control bar source, read from disk once per process.
-     *
-     * @return string
-     */
-    protected static function behatcontrol_js(): string {
-        if (self::$js === null) {
-            self::$js = (string) file_get_contents(__DIR__ . '/../../js/controlbar.js');
-        }
-
-        return self::$js;
     }
 
     /**
