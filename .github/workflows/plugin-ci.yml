@@ -14,10 +14,15 @@
 name: Moodle Plugin CI
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
   schedule:
-    - cron: "0 15 * * 3" # Every Wednesday at 15:00 UTC; scheduled runs use the default branch.
+    - cron: "0 15 * * 3" # Every Wednesday at 15:00 UTC.
+# A new push to a pull request cancels its run still in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
