@@ -12,9 +12,12 @@
 # - Simulate upgrading escenarios
 
 name: Moodle Plugin CI
-on: [push, pull_request, workflow_dispatch]
-schedule:
-  - cron: "0 15 * * 3"
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 15 * * 3" # Every Wednesday at 15:00 UTC; scheduled runs use the default branch.
 permissions:
   contents: read
 jobs:
