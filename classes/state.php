@@ -16,6 +16,10 @@
 
 namespace tool_behatcontrol;
 
+use tool_behatcontrol\local\control\rules;
+use tool_behatcontrol\local\storage\file_state_store;
+use tool_behatcontrol\local\storage\state_store;
+
 /**
  * Shared run state for the Behat execution control bar.
  *
@@ -29,23 +33,11 @@ namespace tool_behatcontrol;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class state {
-    /** @var string Steps run one after the other. */
-    public const PLAYING = 'playing';
-
-    /** @var string Execution is frozen before the next step. */
-    public const PAUSED = 'paused';
-
-    /** @var string Run exactly one step, then return to PAUSED. */
-    public const STEP = 'step';
-
-    /** @var string The user asked for the run to stop. */
-    public const ABORTED = 'aborted';
-
     /** @var array Every field the state file can hold, with its default. */
     public const DEFAULTS = [
         // Behaviour.
         'enabled' => false,
-        'state' => self::PLAYING,
+        'state' => rules::PLAYING,
         'speed' => 0,
         'pauseonfail' => false,
         'break' => '',
@@ -71,32 +63,30 @@ class state {
     /**
      * Path of the state file.
      *
-     * Deliberately in the *parent* of the Behat dataroot, alongside Behat's own run_environment.json.
-     * $CFG->behat_dataroot itself is not usable: testing_util::reset_dataroot() unlinks everything there
-     * that is not in behat_util::$datarootskiponreset ('behat' and 'behattestdir.txt'), and it runs
-     * before every scenario, so the state would be wiped part way through a run.
-     *
-     * Both paths are already resolved by behat_update_vars_for_process() (lib/behat/lib.php), which
-     * setup.php calls whenever the behat_* settings exist. The value is therefore the same seen from
-     * inside a Behat run and from a plain CLI script.
-     *
      * @return string
      */
     public static function filepath(): string {
-        global $CFG;
+        return file_state_store::default_path();
+    }
 
-        if (!empty($CFG->behat_dataroot_parent)) {
-            $directory = $CFG->behat_dataroot_parent;
-        } else if (!empty($CFG->behat_dataroot)) {
-            $directory = dirname($CFG->behat_dataroot);
-        } else {
-            $directory = $CFG->dataroot;
-        }
+    /**
+     * Constructor.
+     *
+     * @param state_store $store Where the state is saved.
+     */
+    public function __construct(
+        /** @var state_store Where the state is saved. */
+        protected readonly state_store $store,
+    ) {
+    }
 
-        // Parallel runs share that parent directory, so they must not share a state file.
-        $suffix = empty($CFG->behatrunprocess) ? '' : (int) $CFG->behatrunprocess;
-
-        return $directory . '/behatcontrol' . $suffix . '.json';
+    /**
+     * The state of this Behat run, saved in the usual JSON file.
+     *
+     * @return self
+     */
+    public static function from_default_store(): self {
+        return new self(new file_state_store(self::filepath()));
     }
 
     /**
@@ -104,42 +94,34 @@ class state {
      *
      * @return array
      */
-    public static function read(): array {
-        $file = self::filepath();
-        if (!is_readable($file)) {
-            return self::DEFAULTS;
-        }
-
-        $decoded = json_decode((string) @file_get_contents($file), true);
-        if (!is_array($decoded)) {
-            return self::DEFAULTS;
-        }
-
-        return array_merge(self::DEFAULTS, $decoded);
+    public function read(): array {
+        return array_merge(self::DEFAULTS, $this->store->load());
     }
 
     /**
-     * Replace the state file wholesale.
-     *
-     * Written to a temporary file and renamed so a concurrent reader never sees a half-written file.
-     * The permissive mode is deliberate: the Behat process and a CLI invocation are often different
-     * users (www-data and root) and both need to write here.
+     * Replace the saved state wholesale.
      *
      * @param array $values
      * @return array The values as written.
      */
-    public static function write(array $values): array {
+    public function write(array $values): array {
         $values = array_merge(self::DEFAULTS, array_intersect_key($values, self::DEFAULTS));
         $values['updated'] = time();
-
-        $file = self::filepath();
-        $temp = $file . '.' . getmypid() . '.tmp';
-        if (@file_put_contents($temp, json_encode($values, JSON_PRETTY_PRINT)) !== false) {
-            @rename($temp, $file);
-            @chmod($file, 0666);
-        }
+        $this->store->save($values);
 
         return $values;
+    }
+
+    /**
+     * Load the state, let a rule turn it into the new one, and save the result.
+     *
+     * The single place where the state is read, changed and written back.
+     *
+     * @param callable $rule Takes the current state array and returns the new one.
+     * @return array The state as saved.
+     */
+    public function change(callable $rule): array {
+        return $this->write($rule($this->read()));
     }
 
     /**
@@ -148,33 +130,8 @@ class state {
      * @param array $changes
      * @return array The full state after the change.
      */
-    public static function update(array $changes): array {
-        return self::write(array_merge(self::read(), $changes));
-    }
-
-    /**
-     * Create the state file for a new run, from the one and only switch.
-     *
-     * Called from the BeforeSuite hook. Deliberately the whole of the configuration story: with
-     * MOODLE_BEHAT_CONTROL unset the hooks return on their first line and the plugin has no effect at
-     * all. There is no persistent setting anywhere, so a control bar can never be left armed for a run
-     * -- or a colleague, or CI -- that did not ask for it.
-     *
-     * Enabling always starts paused at the first step, which is the reason for enabling it. Slow-mo,
-     * breakpoints and pause-on-fail are then set from the bar itself before pressing play.
-     *
-     * Resetting every run also matters: a leftover 'paused' would otherwise freeze the next one.
-     *
-     * @return array
-     */
-    public static function init_for_run(): array {
-        $requested = strtolower(trim((string) getenv('MOODLE_BEHAT_CONTROL')));
-        $enabled = !in_array($requested, ['', '0', 'off', 'false', 'no'], true);
-
-        return self::write([
-            'enabled' => $enabled,
-            'state' => $enabled ? self::PAUSED : self::PLAYING,
-        ]);
+    public function update(array $changes): array {
+        return $this->change(fn(array $current) => array_merge($current, $changes));
     }
 
     /**
@@ -182,91 +139,7 @@ class state {
      *
      * @return bool
      */
-    public static function enabled(): bool {
-        return !empty(self::read()['enabled']);
-    }
-
-    /**
-     * Turn the bar on mid-run and pause immediately, for the "I take control of the behat run" step.
-     *
-     * @return array
-     */
-    public static function enable_and_pause(): array {
-        return self::update(['enabled' => true, 'state' => self::PAUSED]);
-    }
-
-    /**
-     * Apply commands queued up by the buttons in the browser.
-     *
-     * @param array $commands Command strings, optionally with a ":value" suffix.
-     * @return array The full state after the commands.
-     */
-    public static function apply_commands(array $commands): array {
-        $current = self::read();
-
-        foreach ($commands as $command) {
-            if (!is_string($command)) {
-                continue;
-            }
-
-            $value = '';
-            if (($position = strpos($command, ':')) !== false) {
-                $value = substr($command, $position + 1);
-                $command = substr($command, 0, $position);
-            }
-
-            switch (trim($command)) {
-                case 'play':
-                    $current['state'] = self::PLAYING;
-                    break;
-                case 'pause':
-                    $current['state'] = self::PAUSED;
-                    break;
-                case 'next':
-                    $current['state'] = self::STEP;
-                    break;
-                case 'abort':
-                    $current['state'] = self::ABORTED;
-                    break;
-                case 'speed':
-                    $current['speed'] = max(0, (int) $value);
-                    break;
-                case 'break':
-                    $current['break'] = trim($value);
-                    break;
-                case 'pauseonfail':
-                    $current['pauseonfail'] = !empty($value) && $value !== 'false';
-                    break;
-            }
-        }
-
-        return self::write($current);
-    }
-
-    /**
-     * Whether a step should trigger the configured breakpoint.
-     *
-     * The pattern is matched literally first, then as a regular expression if it looks like one and
-     * compiles. An unparseable pattern must not be allowed to break the run.
-     *
-     * @param string $pattern
-     * @param string $steptext
-     * @return bool
-     */
-    public static function matches_break(string $pattern, string $steptext): bool {
-        $pattern = trim($pattern);
-        if ($pattern === '' || $steptext === '') {
-            return false;
-        }
-
-        if (stripos($steptext, $pattern) !== false) {
-            return true;
-        }
-
-        try {
-            return @preg_match('~' . str_replace('~', '\~', $pattern) . '~i', $steptext) === 1;
-        } catch (\Throwable $e) {
-            return false;
-        }
+    public function enabled(): bool {
+        return !empty($this->read()['enabled']);
     }
 }

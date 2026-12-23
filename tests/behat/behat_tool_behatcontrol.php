@@ -34,6 +34,8 @@ use Behat\Behat\Hook\Scope\BeforeStepScope;
 use Behat\Mink\Exception\ExpectationException;
 use Behat\Testwork\Hook\Scope\BeforeSuiteScope;
 use Behat\Testwork\Tester\Result\TestResult;
+use tool_behatcontrol\local\control\command;
+use tool_behatcontrol\local\control\rules;
 use tool_behatcontrol\state;
 
 /**
@@ -55,6 +57,9 @@ use tool_behatcontrol\state;
 class behat_tool_behatcontrol extends behat_base {
     /** @var int Microseconds between polls of the browser and the state file while paused. */
     public const POLL_INTERVAL = 200000;
+
+    /** @var string The environment variable that switches the control bar on for a run. */
+    public const CONTROL_VARIABLE = 'MOODLE_BEHAT_CONTROL';
 
     /** @var int Must match VERSION in js/controlbar.js, so a stale bar is replaced after an update. */
     public const JS_VERSION = 6;
@@ -102,6 +107,11 @@ class behat_tool_behatcontrol extends behat_base {
      */
     protected static $steplog = [];
 
+    /** @var state|null The run state, shared by every scenario of this process. */
+    protected static $state = null;
+
+    // The Moodle coding style accepts the other Behat hook tags, but not @BeforeSuite, which Behat needs here.
+    // phpcs:disable moodle.Commenting.ValidTags.Invalid
     /**
      * Reset the control state for this run.
      *
@@ -121,7 +131,9 @@ class behat_tool_behatcontrol extends behat_base {
         self::$initialised = true;
 
         try {
-            $state = state::init_for_run();
+            $enabled = rules::enabled_by_setting((string) getenv(self::CONTROL_VARIABLE));
+            // Written whole rather than merged: a leftover 'paused' would otherwise freeze this run.
+            $state = self::behatcontrol_state()->write(rules::start_of_run($enabled));
             if (empty($state['enabled'])) {
                 return;
             }
@@ -134,6 +146,7 @@ class behat_tool_behatcontrol extends behat_base {
             return;
         }
     }
+    // phpcs:enable moodle.Commenting.ValidTags.Invalid
 
     /**
      * Remember the scenario title and restart the step counter.
@@ -249,7 +262,7 @@ class behat_tool_behatcontrol extends behat_base {
                 self::$steplog = array_slice(self::$steplog, -self::LOG_LENGTH);
             }
 
-            $state = state::update([
+            $state = self::behatcontrol_state()->update([
                 'result' => $failed ? 'failed' : 'passed',
                 'resultmessage' => $message,
                 'prevkeyword' => trim($step->getKeyword()),
@@ -272,7 +285,7 @@ class behat_tool_behatcontrol extends behat_base {
                 'stepindex' => self::$stepindex,
                 'totalsteps' => self::$totalsteps,
                 'scenarionumber' => self::$scenarionumber,
-            ], state::PAUSED);
+            ], rules::PAUSED);
         } catch (Throwable $e) {
             return;
         }
@@ -294,7 +307,7 @@ class behat_tool_behatcontrol extends behat_base {
             );
         }
 
-        state::enable_and_pause();
+        self::behatcontrol_state()->change(fn(array $current) => rules::take_control($current));
 
         $aborted = $this->behatcontrol_wait([
             'keyword' => '',
@@ -313,13 +326,26 @@ class behat_tool_behatcontrol extends behat_base {
     }
 
     /**
+     * The run state, created on first use.
+     *
+     * @return state
+     */
+    protected static function behatcontrol_state(): state {
+        if (self::$state === null) {
+            self::$state = state::from_default_store();
+        }
+
+        return self::$state;
+    }
+
+    /**
      * Whether the hooks should do anything for this step.
      *
      * @return bool
      */
     protected function behatcontrol_active(): bool {
         try {
-            return $this->running_javascript() && state::enabled();
+            return $this->running_javascript() && self::behatcontrol_state()->enabled();
         } catch (Throwable $e) {
             return false;
         }
@@ -341,7 +367,7 @@ class behat_tool_behatcontrol extends behat_base {
         self::$nobrowsernoticed = true;
 
         try {
-            if (!state::enabled() || $this->running_javascript()) {
+            if (!self::behatcontrol_state()->enabled() || $this->running_javascript()) {
                 return;
             }
 
@@ -362,11 +388,11 @@ class behat_tool_behatcontrol extends behat_base {
      * @return bool Whether the user asked for the run to be aborted.
      */
     protected function behatcontrol_wait(array $stepinfo, ?string $forcestate = null): bool {
-        $state = state::update($stepinfo + ($forcestate ? ['state' => $forcestate] : []));
+        $state = self::behatcontrol_state()->update($stepinfo + ($forcestate ? ['state' => $forcestate] : []));
 
         // A breakpoint only ever pauses; it must not restart a run the user has already paused.
-        if ($state['state'] === state::PLAYING && state::matches_break($state['break'], $stepinfo['steptext'])) {
-            $state = state::update(['state' => state::PAUSED]);
+        if ($state['state'] === rules::PLAYING && rules::matches_break($state['break'], $stepinfo['steptext'])) {
+            $state = self::behatcontrol_state()->update(['state' => rules::PAUSED]);
         }
 
         while (true) {
@@ -386,16 +412,18 @@ class behat_tool_behatcontrol extends behat_base {
             ] + $stepinfo);
 
             if ($commands) {
-                $state = state::apply_commands($commands);
+                $state = self::behatcontrol_state()->change(
+                    fn(array $current) => rules::apply_commands($current, command::from_list($commands))
+                );
             }
 
-            if ($state['state'] === state::ABORTED) {
+            if ($state['state'] === rules::ABORTED) {
                 return true;
             }
 
-            if ($state['state'] === state::STEP) {
+            if ($state['state'] === rules::STEP) {
                 // Consume the single step, so the next one pauses again.
-                state::update(['state' => state::PAUSED]);
+                self::behatcontrol_state()->update(['state' => rules::PAUSED]);
 
                 // Tell the bar the step is now executing. Without this it would still be rendered as
                 // paused, leaving its buttons as hit-test targets, and Selenium would refuse to click a
@@ -404,12 +432,12 @@ class behat_tool_behatcontrol extends behat_base {
                 return false;
             }
 
-            if ($state['state'] === state::PLAYING) {
+            if ($state['state'] === rules::PLAYING) {
                 // Same reason as the STEP branch above. On the first step after the user presses play
                 // the bar is still drawn as paused, because that is the state the sync above carried,
                 // so its controls and log are live hit-test targets while that step runs. Only resend
                 // when the state actually changed, to keep continuous playback at one round trip.
-                if ($sentstate !== state::PLAYING) {
+                if ($sentstate !== rules::PLAYING) {
                     $this->behatcontrol_sync(['state' => 'running'] + $stepinfo);
                 }
                 if ((int) $state['speed'] > 0) {
@@ -423,7 +451,7 @@ class behat_tool_behatcontrol extends behat_base {
             usleep(self::POLL_INTERVAL);
 
             // Re-read so that changes made by cli/control.php are picked up too.
-            $state = state::read();
+            $state = self::behatcontrol_state()->read();
         }
     }
 

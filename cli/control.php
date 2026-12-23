@@ -31,6 +31,8 @@ define('CLI_SCRIPT', true);
 require(__DIR__ . '/../../../../config.php');
 require_once($CFG->libdir . '/clilib.php');
 
+use tool_behatcontrol\local\control\command;
+use tool_behatcontrol\local\control\rules;
 use tool_behatcontrol\state;
 
 $usage = <<<EOT
@@ -77,9 +79,11 @@ if (($position = strpos($action, '=')) !== false) {
     $action = substr($action, 0, $position);
 }
 
+$state = state::from_default_store();
+
 switch ($action) {
     case 'status':
-        $current = state::read();
+        $current = $state->read();
         cli_writeln('State file:  ' . state::filepath() .
             (is_readable(state::filepath()) ? '' : ' (does not exist yet)'));
         cli_writeln('Enabled:     ' . (!empty($current['enabled']) ? 'yes' : 'no'));
@@ -105,14 +109,14 @@ switch ($action) {
     case 'pause':
     case 'next':
     case 'abort':
-        state::apply_commands([$action]);
+        $state->change(fn(array $current) => rules::apply_command($current, new command($action)));
         cli_writeln("Behat control: {$action}.");
         break;
 
     case 'speed':
     case 'break':
     case 'pauseonfail':
-        state::apply_commands(["{$action}:{$value}"]);
+        $state->change(fn(array $current) => rules::apply_command($current, new command($action, $value)));
         cli_writeln("Behat control: {$action} set to '{$value}'.");
         break;
 

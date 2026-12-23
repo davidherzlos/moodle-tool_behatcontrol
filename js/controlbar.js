@@ -32,7 +32,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-(function () {
+(function() {
     'use strict';
 
     var VERSION = 6;
@@ -179,7 +179,7 @@
     // -----------------------------------------------------------------------------------------------
 
     var STYLES = [
-        // pointer-events: none is load-bearing, not cosmetic. Without it the bar is a hit-test target
+        // The rule "pointer-events: none" is load-bearing, not cosmetic. Without it the bar is a hit-test target
         // covering the bottom of the viewport, and Selenium refuses to click page elements underneath
         // it: "element click intercepted ... Other element would receive the click: <div
         // data-behat-control>". Only the controls opt back in, and while steps are actually
@@ -277,10 +277,10 @@
         }
         // Buttons must never take focus: steps that assert on or type into the focused element would
         // otherwise start failing the moment somebody touches the bar.
-        element.addEventListener('mousedown', function (event) {
+        element.addEventListener('mousedown', function(event) {
             event.preventDefault();
         });
-        element.addEventListener('click', function (event) {
+        element.addEventListener('click', function(event) {
             event.preventDefault();
             event.stopPropagation();
             if (typeof command === 'function') {
@@ -318,10 +318,10 @@
     elements.pill = document.createElement('div');
     elements.pill.className = 'pill';
     elements.pill.textContent = 'Show test controls ▸';
-    elements.pill.addEventListener('mousedown', function (event) {
+    elements.pill.addEventListener('mousedown', function(event) {
         event.preventDefault();
     });
-    elements.pill.addEventListener('click', function () {
+    elements.pill.addEventListener('click', function() {
         setCollapsed(false);
     });
     shadow.appendChild(elements.pill);
@@ -375,27 +375,27 @@
     var controls = document.createElement('div');
     controls.className = 'row controls';
 
-    elements.playpause = button('▶ Play', 'Continue running the test', 'primary playpause', function () {
+    elements.playpause = button('▶ Play', 'Continue running the test', 'primary playpause', function() {
         queueCommand(view.state === 'playing' ? 'pause' : 'play');
     });
-    elements.next_btn = button('⏭ Run NEXT step', 'Run only the step marked NEXT below, then pause again',
+    elements.nextbtn = button('⏭ Run NEXT step', 'Run only the step marked NEXT below, then pause again',
         '', 'next');
     // Hovering the button points at the row it is going to run.
-    elements.next_btn.addEventListener('mouseenter', function () {
+    elements.nextbtn.addEventListener('mouseenter', function() {
         nexthover = true;
         render();
     });
-    elements.next_btn.addEventListener('mouseleave', function () {
+    elements.nextbtn.addEventListener('mouseleave', function() {
         nexthover = false;
         render();
     });
-    elements.speed = button('Slow-mo: off', 'Slow the test down so you can follow it', '', function () {
+    elements.speed = button('Slow-mo: off', 'Slow the test down so you can follow it', '', function() {
         var index = SPEEDS.indexOf(Number(view.speed));
         var speed = SPEEDS[(index + 1) % SPEEDS.length];
         view.speed = speed;
         queueCommand('speed:' + speed);
     });
-    elements.stop = button('⏹ Stop run', 'Stop the whole test run', 'danger', function () {
+    elements.stop = button('⏹ Stop run', 'Stop the whole test run', 'danger', function() {
         if (stoparmed) {
             stoparmed = false;
             if (stoptimer) {
@@ -407,21 +407,21 @@
         }
         // Stopping throws away the run, so make it deliberate rather than one stray click.
         stoparmed = true;
-        stoptimer = window.setTimeout(function () {
+        stoptimer = window.setTimeout(function() {
             stoparmed = false;
             render();
         }, STOP_ARMED_MS);
         render();
     });
-    elements.settings = button('⚙ More', 'Breakpoints and failure behaviour', 'quiet', function () {
+    elements.settings = button('⚙ More', 'Breakpoints and failure behaviour', 'quiet', function() {
         settingsopen = !settingsopen;
         render();
     });
-    elements.collapse = button('– Hide', 'Shrink to a small badge', 'quiet', function () {
+    elements.collapse = button('– Hide', 'Shrink to a small badge', 'quiet', function() {
         setCollapsed(true);
     });
     controls.appendChild(elements.playpause);
-    controls.appendChild(elements.next_btn);
+    controls.appendChild(elements.nextbtn);
     controls.appendChild(elements.speed);
     controls.appendChild(elements.stop);
     controls.appendChild(elements.settings);
@@ -435,22 +435,22 @@
     elements.breakinput = document.createElement('input');
     elements.breakinput.setAttribute('type', 'text');
     elements.breakinput.setAttribute('placeholder', 'e.g. I press "Save changes"');
-    elements.breakinput.addEventListener('keydown', function (event) {
+    elements.breakinput.addEventListener('keydown', function(event) {
         event.stopPropagation();
         if (event.key === 'Enter') {
             queueCommand('break:' + elements.breakinput.value);
         }
     });
     elements.settingsrow.appendChild(elements.breakinput);
-    elements.settingsrow.appendChild(button('Set', 'Apply the breakpoint', '', function () {
+    elements.settingsrow.appendChild(button('Set', 'Apply the breakpoint', '', function() {
         queueCommand('break:' + elements.breakinput.value);
     }));
-    elements.settingsrow.appendChild(button('Clear', 'Remove the breakpoint', 'quiet', function () {
+    elements.settingsrow.appendChild(button('Clear', 'Remove the breakpoint', 'quiet', function() {
         elements.breakinput.value = '';
         queueCommand('break:');
     }));
     elements.pauseonfail = button('Pause if a step fails: off', 'Stop as soon as something breaks', '',
-        function () {
+        function() {
             var value = !view.pauseonfail;
             view.pauseonfail = value;
             queueCommand('pauseonfail:' + (value ? '1' : ''));
@@ -649,8 +649,8 @@
         elements.stop.className = stoparmed ? 'danger armed' : 'danger';
         elements.settingsrow.className = settingsopen ? 'row settings' : 'row settings hidden';
         elements.pauseonfail.textContent = 'Pause if a step fails: ' + (view.pauseonfail ? 'on' : 'off');
-        if (document.activeElement !== host && elements.breakinput.value !== String(view['break'] || '')) {
-            elements.breakinput.value = String(view['break'] || '');
+        if (document.activeElement !== host && elements.breakinput.value !== String(view.break || '')) {
+            elements.breakinput.value = String(view.break || '');
         }
     }
 
@@ -667,7 +667,7 @@
          * @param {Object} payload state and step information from the hooks
          * @return {Object} {commands: string[]}
          */
-        sync: function (payload) {
+        sync: function(payload) {
             if (payload && payload.reset) {
                 // First sync of a run: anything queued predates it and must not be replayed.
                 drainQueue();
@@ -684,7 +684,7 @@
             return {commands: drainQueue()};
         },
 
-        destroy: function () {
+        destroy: function() {
             if (host && host.parentNode) {
                 host.parentNode.removeChild(host);
             }
