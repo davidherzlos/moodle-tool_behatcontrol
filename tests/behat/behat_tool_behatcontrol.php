@@ -31,10 +31,15 @@ require_once(__DIR__ . '/../../../../../lib/behat/behat_base.php');
 use Behat\Behat\Hook\Scope\AfterStepScope;
 use Behat\Behat\Hook\Scope\BeforeScenarioScope;
 use Behat\Behat\Hook\Scope\BeforeStepScope;
+use Behat\Gherkin\Node\FeatureNode;
+use Behat\Gherkin\Node\StepNode;
 use Behat\Mink\Exception\ExpectationException;
 use Behat\Testwork\Hook\Scope\BeforeSuiteScope;
 use Behat\Testwork\Tester\Result\TestResult;
-use tool_behatcontrol\local\control\command;
+use tool_behatcontrol\local\browser\bar;
+use tool_behatcontrol\local\browser\mink_bar;
+use tool_behatcontrol\local\control\controller;
+use tool_behatcontrol\local\control\progress;
 use tool_behatcontrol\local\control\rules;
 use tool_behatcontrol\state;
 
@@ -55,23 +60,8 @@ use tool_behatcontrol\state;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class behat_tool_behatcontrol extends behat_base {
-    /** @var int Microseconds between polls of the browser and the state file while paused. */
-    public const POLL_INTERVAL = 200000;
-
     /** @var string The environment variable that switches the control bar on for a run. */
     public const CONTROL_VARIABLE = 'MOODLE_BEHAT_CONTROL';
-
-    /** @var int Must match VERSION in js/controlbar.js, so a stale bar is replaced after an update. */
-    public const JS_VERSION = 6;
-
-    /** @var int Step counter within the current scenario. */
-    protected static $stepindex = 0;
-
-    /** @var string Title of the scenario being executed; BeforeStepScope does not expose it. */
-    protected static $scenarioname = '';
-
-    /** @var string|null Cached contents of js/controlbar.js. */
-    protected static $js = null;
 
     /** @var bool Whether this scenario has already been reported as having no browser. */
     protected static $nobrowsernoticed = false;
@@ -79,36 +69,17 @@ class behat_tool_behatcontrol extends behat_base {
     /** @var bool Whether the run state has been initialised for this process. */
     protected static $initialised = false;
 
-    /** @var int Steps in the current scenario, background included, for the progress bar. */
-    protected static $totalsteps = 0;
-
-    /** @var int How many scenarios have started in this run. */
-    protected static $scenarionumber = 0;
-
-    /** @var float|null When the pending step actually started executing. */
-    protected static $stepstarted = null;
-
-    /** @var float Seconds spent executing steps, excluding time spent paused. */
-    protected static $runtime = 0.0;
-
-    /** @var bool Whether the bar has been synced yet in this process. */
-    protected static $syncedonce = false;
-
-    /** @var int How many executed steps to keep in the on-screen log. */
-    public const LOG_LENGTH = 40;
-
-    /**
-     * Steps executed so far in this scenario, oldest first.
-     *
-     * Kept here rather than in the browser because the bar is destroyed and rebuilt on every page
-     * navigation; a log accumulated in JavaScript would reset several times per scenario.
-     *
-     * @var array
-     */
-    protected static $steplog = [];
-
     /** @var state|null The run state, shared by every scenario of this process. */
     protected static $state = null;
+
+    /** @var bar|null The control bar in the browser, shared by every scenario of this process. */
+    protected static $bar = null;
+
+    /** @var progress|null How far the run has got, shared by every scenario of this process. */
+    protected static $progress = null;
+
+    /** @var controller|null The wait before each step, shared by every scenario of this process. */
+    protected static $controller = null;
 
     // The Moodle coding style accepts the other Behat hook tags, but not @BeforeSuite, which Behat needs here.
     // phpcs:disable moodle.Commenting.ValidTags.Invalid
@@ -167,14 +138,10 @@ class behat_tool_behatcontrol extends behat_base {
 
         // Background steps run as part of the scenario, so both count towards the progress bar.
         $background = $scope->getFeature()->getBackground();
-        self::$totalsteps = count($scenario->getSteps()) + ($background ? count($background->getSteps()) : 0);
+        $totalsteps = count($scenario->getSteps()) + ($background ? count($background->getSteps()) : 0);
 
-        self::$steplog = [];
-        self::$stepindex = 0;
-        self::$scenarionumber++;
-        self::$scenarioname = $name;
+        self::behatcontrol_progress()->start_scenario($name, $totalsteps);
         self::$nobrowsernoticed = false;
-        self::$stepstarted = null;
     }
 
     /**
@@ -184,7 +151,7 @@ class behat_tool_behatcontrol extends behat_base {
      * @BeforeStep
      */
     public function behatcontrol_before_step(BeforeStepScope $scope): void {
-        self::$stepindex++;
+        self::behatcontrol_progress()->start_step();
 
         if (!$this->behatcontrol_active()) {
             $this->behatcontrol_notice_no_browser();
@@ -193,20 +160,8 @@ class behat_tool_behatcontrol extends behat_base {
 
         $aborted = false;
         try {
-            $step = $scope->getStep();
-            $aborted = $this->behatcontrol_wait([
-                'keyword' => trim($step->getKeyword()),
-                'steptext' => $step->getText(),
-                'location' => $this->behatcontrol_location($scope->getFeature()->getFile(), $step->getLine()),
-                'scenario' => self::$scenarioname,
-                'stepindex' => self::$stepindex,
-                'totalsteps' => self::$totalsteps,
-                'scenarionumber' => self::$scenarionumber,
-            ]);
-
-            // Started after the wait, so that a step's reported duration is how long the step took and
-            // not how long somebody left the run paused looking at it.
-            self::$stepstarted = microtime(true);
+            $step = $this->behatcontrol_step($scope->getStep(), $scope->getFeature());
+            $aborted = $this->behatcontrol_controller()->step_starting($step);
         } catch (Throwable $e) {
             // The control bar must never fail a test. Let the step run as if it were not there.
             return;
@@ -214,10 +169,7 @@ class behat_tool_behatcontrol extends behat_base {
 
         // Thrown outside the catch above so that an abort is not swallowed as a control bar error.
         if ($aborted) {
-            throw new ExpectationException(
-                'Behat run aborted from the browser control bar.',
-                $this->getSession()
-            );
+            throw $this->behatcontrol_aborted();
         }
     }
 
@@ -245,47 +197,8 @@ class behat_tool_behatcontrol extends behat_base {
                 $message = shorten_text($result->getException()->getMessage(), 300, true);
             }
 
-            $step = $scope->getStep();
-            $duration = self::$stepstarted === null ? 0 : microtime(true) - self::$stepstarted;
-            self::$stepstarted = null;
-            self::$runtime += $duration;
-
-            self::$steplog[] = [
-                'index' => self::$stepindex,
-                'keyword' => trim($step->getKeyword()),
-                'text' => $step->getText(),
-                'result' => $failed ? 'failed' : 'passed',
-                'duration' => round($duration, 2),
-                'message' => $failed ? $message : '',
-            ];
-            if (count(self::$steplog) > self::LOG_LENGTH) {
-                self::$steplog = array_slice(self::$steplog, -self::LOG_LENGTH);
-            }
-
-            $state = self::behatcontrol_state()->update([
-                'result' => $failed ? 'failed' : 'passed',
-                'resultmessage' => $message,
-                'prevkeyword' => trim($step->getKeyword()),
-                'prevtext' => $step->getText(),
-                'prevduration' => round($duration, 2),
-                'runtime' => round(self::$runtime, 1),
-            ]);
-
-            if (!$failed || empty($state['pauseonfail'])) {
-                return;
-            }
-
-            // Freeze on the failure. An abort chosen here is left in the state file: the remaining steps
-            // of a failed scenario are skipped by Behat, so it takes effect at the next scenario.
-            $this->behatcontrol_wait([
-                'keyword' => trim($step->getKeyword()),
-                'steptext' => $step->getText(),
-                'location' => $this->behatcontrol_location($scope->getFeature()->getFile(), $step->getLine()),
-                'scenario' => self::$scenarioname,
-                'stepindex' => self::$stepindex,
-                'totalsteps' => self::$totalsteps,
-                'scenarionumber' => self::$scenarionumber,
-            ], rules::PAUSED);
+            $step = $this->behatcontrol_step($scope->getStep(), $scope->getFeature());
+            $this->behatcontrol_controller()->step_finished($step, $failed, $message);
         } catch (Throwable $e) {
             return;
         }
@@ -309,19 +222,17 @@ class behat_tool_behatcontrol extends behat_base {
 
         self::behatcontrol_state()->change(fn(array $current) => rules::take_control($current));
 
-        $aborted = $this->behatcontrol_wait([
+        $fields = self::behatcontrol_progress()->fields();
+        $aborted = $this->behatcontrol_controller()->wait([
             'keyword' => '',
             'steptext' => 'I take control of the behat run',
             'location' => '',
-            'scenario' => self::$scenarioname,
-            'stepindex' => self::$stepindex,
+            'scenario' => $fields['scenario'],
+            'stepindex' => $fields['stepindex'],
         ]);
 
         if ($aborted) {
-            throw new ExpectationException(
-                'Behat run aborted from the browser control bar.',
-                $this->getSession()
-            );
+            throw $this->behatcontrol_aborted();
         }
     }
 
@@ -336,6 +247,50 @@ class behat_tool_behatcontrol extends behat_base {
         }
 
         return self::$state;
+    }
+
+    /**
+     * How far the run has got, created on first use.
+     *
+     * @return progress
+     */
+    protected static function behatcontrol_progress(): progress {
+        if (self::$progress === null) {
+            self::$progress = new progress(\core\di::get(\core\clock::class));
+        }
+
+        return self::$progress;
+    }
+
+    /**
+     * The control bar in the browser, created on first use.
+     *
+     * @return bar
+     */
+    protected function behatcontrol_bar(): bar {
+        if (self::$bar === null) {
+            self::$bar = new mink_bar($this->getMink());
+        }
+
+        return self::$bar;
+    }
+
+    /**
+     * The wait before each step, created on first use.
+     *
+     * @return controller
+     */
+    protected function behatcontrol_controller(): controller {
+        if (self::$controller === null) {
+            self::$controller = new controller(
+                self::behatcontrol_state(),
+                self::behatcontrol_progress(),
+                $this->behatcontrol_bar(),
+                usleep(...)
+            );
+        }
+
+        return self::$controller;
     }
 
     /**
@@ -371,7 +326,8 @@ class behat_tool_behatcontrol extends behat_base {
                 return;
             }
 
-            $name = self::$scenarioname !== '' ? '"' . self::$scenarioname . '"' : 'this scenario';
+            $scenario = self::behatcontrol_progress()->fields()['scenario'];
+            $name = $scenario !== '' ? '"' . $scenario . '"' : 'this scenario';
             fwrite(STDOUT, "\nBehat control: {$name} has no '@javascript' tag, so it runs without a " .
                 "browser and the control bar cannot be shown. The bar returns on the next " .
                 "'@javascript' scenario.\n");
@@ -381,145 +337,29 @@ class behat_tool_behatcontrol extends behat_base {
     }
 
     /**
-     * Render the bar, apply whatever the user clicked, and block while the state says paused.
+     * A step as the bar and the state file describe it.
      *
-     * @param array $stepinfo Display fields describing the step in question.
-     * @param string|null $forcestate State to switch to before waiting, e.g. pause on failure.
-     * @return bool Whether the user asked for the run to be aborted.
+     * @param StepNode $step
+     * @param FeatureNode $feature The feature the step belongs to.
+     * @return array The keyword, steptext and a short "file.feature:12" location.
      */
-    protected function behatcontrol_wait(array $stepinfo, ?string $forcestate = null): bool {
-        $state = self::behatcontrol_state()->update($stepinfo + ($forcestate ? ['state' => $forcestate] : []));
+    protected function behatcontrol_step(StepNode $step, FeatureNode $feature): array {
+        $file = $feature->getFile();
+        $line = $step->getLine();
 
-        // A breakpoint only ever pauses; it must not restart a run the user has already paused.
-        if ($state['state'] === rules::PLAYING && rules::matches_break($state['break'], $stepinfo['steptext'])) {
-            $state = self::behatcontrol_state()->update(['state' => rules::PAUSED]);
-        }
-
-        while (true) {
-            $sentstate = $state['state'];
-            $commands = $this->behatcontrol_sync([
-                'state' => $state['state'],
-                'speed' => (int) $state['speed'],
-                'pauseonfail' => !empty($state['pauseonfail']),
-                'break' => (string) $state['break'],
-                'result' => (string) $state['result'],
-                'resultmessage' => (string) $state['resultmessage'],
-                'prevkeyword' => (string) $state['prevkeyword'],
-                'prevtext' => (string) $state['prevtext'],
-                'prevduration' => (float) $state['prevduration'],
-                'runtime' => (float) $state['runtime'],
-                'steps' => self::$steplog,
-            ] + $stepinfo);
-
-            if ($commands) {
-                $state = self::behatcontrol_state()->change(
-                    fn(array $current) => rules::apply_commands($current, command::from_list($commands))
-                );
-            }
-
-            if ($state['state'] === rules::ABORTED) {
-                return true;
-            }
-
-            if ($state['state'] === rules::STEP) {
-                // Consume the single step, so the next one pauses again.
-                self::behatcontrol_state()->update(['state' => rules::PAUSED]);
-
-                // Tell the bar the step is now executing. Without this it would still be rendered as
-                // paused, leaving its buttons as hit-test targets, and Selenium would refuse to click a
-                // page element underneath them with "element click intercepted".
-                $this->behatcontrol_sync(['state' => 'running'] + $stepinfo);
-                return false;
-            }
-
-            if ($state['state'] === rules::PLAYING) {
-                // Same reason as the STEP branch above. On the first step after the user presses play
-                // the bar is still drawn as paused, because that is the state the sync above carried,
-                // so its controls and log are live hit-test targets while that step runs. Only resend
-                // when the state actually changed, to keep continuous playback at one round trip.
-                if ($sentstate !== rules::PLAYING) {
-                    $this->behatcontrol_sync(['state' => 'running'] + $stepinfo);
-                }
-                if ((int) $state['speed'] > 0) {
-                    usleep((int) $state['speed'] * 1000);
-                }
-                return false;
-            }
-
-            // Paused. The poll doubles as keepalive traffic: the Selenium node kills sessions that are
-            // idle for sessionTimeout (300s by default), which an unattended pause would otherwise hit.
-            usleep(self::POLL_INTERVAL);
-
-            // Re-read so that changes made by cli/control.php are picked up too.
-            $state = self::behatcontrol_state()->read();
-        }
+        return [
+            'keyword' => trim($step->getKeyword()),
+            'steptext' => $step->getText(),
+            'location' => empty($file) ? '' : basename($file) . ($line ? ':' . $line : ''),
+        ];
     }
 
     /**
-     * Push the state into the bar and return the commands the user queued up.
+     * The failure that stops the run when the user aborts it.
      *
-     * Re-injects the bar when it is missing, which is the normal case after any page navigation.
-     *
-     * @param array $payload
-     * @return array Command strings.
+     * @return ExpectationException
      */
-    protected function behatcontrol_sync(array $payload): array {
-        $session = $this->getSession();
-        if (!$session->isStarted()) {
-            return [];
-        }
-
-        // Clicks live in the browser's localStorage so they survive a navigation, which also means a
-        // click left unconsumed by an earlier run would be replayed into this one. Tell the bar to bin
-        // whatever is queued the first time this process talks to it.
-        if (!self::$syncedonce) {
-            self::$syncedonce = true;
-            $payload['reset'] = true;
-        }
-
-        $json = json_encode($payload, JSON_UNESCAPED_SLASHES);
-        $version = self::JS_VERSION;
-        $sync = "return (window.__behatctrl && window.__behatctrl.version === {$version})" .
-            " ? window.__behatctrl.sync({$json}) : null;";
-
-        $result = $session->evaluateScript($sync);
-        if ($result === null) {
-            $session->executeScript(self::behatcontrol_js());
-            $result = $session->evaluateScript($sync);
-        }
-
-        if (!is_array($result) || empty($result['commands']) || !is_array($result['commands'])) {
-            return [];
-        }
-
-        return $result['commands'];
-    }
-
-    /**
-     * The control bar source, read from disk once per process.
-     *
-     * @return string
-     */
-    protected static function behatcontrol_js(): string {
-        if (self::$js === null) {
-            self::$js = (string) file_get_contents(__DIR__ . '/../../js/controlbar.js');
-        }
-
-        return self::$js;
-    }
-
-    /**
-     * Short "file.feature:12" label for the bar.
-     *
-     * @param string|null $file
-     * @param int|null $line
-     * @return string
-     */
-    protected function behatcontrol_location(?string $file, ?int $line): string {
-        if (empty($file)) {
-            return '';
-        }
-
-        return basename($file) . ($line ? ':' . $line : '');
+    protected function behatcontrol_aborted(): ExpectationException {
+        return new ExpectationException('Behat run aborted from the browser control bar.', $this->getSession());
     }
 }

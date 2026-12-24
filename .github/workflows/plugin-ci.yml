@@ -7,7 +7,7 @@
 # - Review the matrix to target the appropiate versions.
 # - Define filters based on branch names to run the workflow
 # - Define parameters for workflow dispatch
-# - Add a job to do visual UI verification (optional)
+# - Add a job to do visual UI verification
 # - Consider to run devmode workflows and prodmode
 # - Simulate upgrading escenarios
 

@@ -174,6 +174,136 @@ final class rules_test extends \basic_testcase {
     }
 
     /**
+     * Arriving at a step that matches the breakpoint pauses a playing run, and only a playing run.
+     *
+     * @dataProvider arrive_provider
+     * @param string $state The state on arrival.
+     * @param string $steptext The step arrived at.
+     * @param string $expected The state afterwards.
+     */
+    #[DataProvider('arrive_provider')]
+    public function test_arrive(string $state, string $steptext, string $expected): void {
+        $before = ['state' => $state, 'break' => 'log in', 'speed' => 250];
+
+        $this->assertSame(['state' => $expected] + $before, rules::arrive($before, $steptext));
+    }
+
+    /**
+     * Data provider for test_arrive().
+     *
+     * @return array
+     */
+    public static function arrive_provider(): array {
+        return [
+            'Playing, matching step' => [rules::PLAYING, 'I log in as "admin"', rules::PAUSED],
+            'Playing, other step' => [rules::PLAYING, 'I press "Save"', rules::PLAYING],
+            'Paused, matching step' => [rules::PAUSED, 'I log in as "admin"', rules::PAUSED],
+            'Single step, matching step' => [rules::STEP, 'I log in as "admin"', rules::STEP],
+            'Aborted, matching step' => [rules::ABORTED, 'I log in as "admin"', rules::ABORTED],
+        ];
+    }
+
+    /**
+     * Without a breakpoint, arriving at a step changes nothing.
+     */
+    public function test_arrive_without_break(): void {
+        $before = ['state' => rules::PLAYING, 'break' => ''];
+
+        $this->assertSame($before, rules::arrive($before, 'I log in'));
+    }
+
+    /**
+     * Each state says whether to stop the run, let the step run, or keep waiting.
+     *
+     * @dataProvider next_move_provider
+     * @param string $state
+     * @param string $move
+     */
+    #[DataProvider('next_move_provider')]
+    public function test_next_move(string $state, string $move): void {
+        $this->assertSame($move, rules::next_move(['state' => $state]));
+    }
+
+    /**
+     * Data provider for test_next_move().
+     *
+     * @return array
+     */
+    public static function next_move_provider(): array {
+        return [
+            'Aborted' => [rules::ABORTED, rules::MOVE_ABORT],
+            'Single step' => [rules::STEP, rules::MOVE_RUN],
+            'Playing' => [rules::PLAYING, rules::MOVE_RUN],
+            'Paused' => [rules::PAUSED, rules::MOVE_WAIT],
+            'Unknown' => ['running', rules::MOVE_WAIT],
+        ];
+    }
+
+    /**
+     * Once the single step is taken, the run is paused again, keeping everything else.
+     */
+    public function test_step_taken(): void {
+        $before = ['state' => rules::STEP, 'speed' => 250, 'break' => 'x'];
+
+        $this->assertSame(['state' => rules::PAUSED, 'speed' => 250, 'break' => 'x'], rules::step_taken($before));
+    }
+
+    /**
+     * The bar is told a step is running unless it already shows the run playing.
+     *
+     * @dataProvider show_running_provider
+     * @param string $sent The state the bar was last drawn with.
+     * @param string $now The state now.
+     * @param bool $expected
+     */
+    #[DataProvider('show_running_provider')]
+    public function test_show_running(string $sent, string $now, bool $expected): void {
+        $this->assertSame($expected, rules::show_running($sent, $now));
+    }
+
+    /**
+     * Data provider for test_show_running().
+     *
+     * @return array
+     */
+    public static function show_running_provider(): array {
+        return [
+            'Single step from paused' => [rules::PAUSED, rules::STEP, true],
+            'Single step from playing' => [rules::PLAYING, rules::STEP, true],
+            'Play pressed while paused' => [rules::PAUSED, rules::PLAYING, true],
+            'Still playing' => [rules::PLAYING, rules::PLAYING, false],
+            'Paused' => [rules::PAUSED, rules::PAUSED, false],
+        ];
+    }
+
+    /**
+     * Slow motion waits before a step only while playing.
+     *
+     * @dataProvider delay_ms_provider
+     * @param string $state
+     * @param int $speed
+     * @param int $expected
+     */
+    #[DataProvider('delay_ms_provider')]
+    public function test_delay_ms(string $state, int $speed, int $expected): void {
+        $this->assertSame($expected, rules::delay_ms(['state' => $state, 'speed' => $speed]));
+    }
+
+    /**
+     * Data provider for test_delay_ms().
+     *
+     * @return array
+     */
+    public static function delay_ms_provider(): array {
+        return [
+            'Playing slowly' => [rules::PLAYING, 500, 500],
+            'Playing at full speed' => [rules::PLAYING, 0, 0],
+            'Single step' => [rules::STEP, 500, 0],
+            'Paused' => [rules::PAUSED, 500, 0],
+        ];
+    }
+
+    /**
      * A state to start from, with a field no command touches.
      *
      * @return array
