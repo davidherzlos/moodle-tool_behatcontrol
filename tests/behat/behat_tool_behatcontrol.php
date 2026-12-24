@@ -37,6 +37,7 @@ use Behat\Testwork\Tester\Result\TestResult;
 use tool_behatcontrol\local\browser\bar;
 use tool_behatcontrol\local\browser\mink_bar;
 use tool_behatcontrol\local\control\command;
+use tool_behatcontrol\local\control\progress;
 use tool_behatcontrol\local\control\rules;
 use tool_behatcontrol\state;
 
@@ -63,48 +64,20 @@ class behat_tool_behatcontrol extends behat_base {
     /** @var string The environment variable that switches the control bar on for a run. */
     public const CONTROL_VARIABLE = 'MOODLE_BEHAT_CONTROL';
 
-    /** @var int Step counter within the current scenario. */
-    protected static $stepindex = 0;
-
-    /** @var string Title of the scenario being executed; BeforeStepScope does not expose it. */
-    protected static $scenarioname = '';
-
     /** @var bool Whether this scenario has already been reported as having no browser. */
     protected static $nobrowsernoticed = false;
 
     /** @var bool Whether the run state has been initialised for this process. */
     protected static $initialised = false;
 
-    /** @var int Steps in the current scenario, background included, for the progress bar. */
-    protected static $totalsteps = 0;
-
-    /** @var int How many scenarios have started in this run. */
-    protected static $scenarionumber = 0;
-
-    /** @var float|null When the pending step actually started executing. */
-    protected static $stepstarted = null;
-
-    /** @var float Seconds spent executing steps, excluding time spent paused. */
-    protected static $runtime = 0.0;
-
-    /** @var int How many executed steps to keep in the on-screen log. */
-    public const LOG_LENGTH = 40;
-
-    /**
-     * Steps executed so far in this scenario, oldest first.
-     *
-     * Kept here rather than in the browser because the bar is destroyed and rebuilt on every page
-     * navigation; a log accumulated in JavaScript would reset several times per scenario.
-     *
-     * @var array
-     */
-    protected static $steplog = [];
-
     /** @var state|null The run state, shared by every scenario of this process. */
     protected static $state = null;
 
     /** @var bar|null The control bar in the browser, shared by every scenario of this process. */
     protected static $bar = null;
+
+    /** @var progress|null How far the run has got, shared by every scenario of this process. */
+    protected static $progress = null;
 
     // The Moodle coding style accepts the other Behat hook tags, but not @BeforeSuite, which Behat needs here.
     // phpcs:disable moodle.Commenting.ValidTags.Invalid
@@ -163,14 +136,10 @@ class behat_tool_behatcontrol extends behat_base {
 
         // Background steps run as part of the scenario, so both count towards the progress bar.
         $background = $scope->getFeature()->getBackground();
-        self::$totalsteps = count($scenario->getSteps()) + ($background ? count($background->getSteps()) : 0);
+        $totalsteps = count($scenario->getSteps()) + ($background ? count($background->getSteps()) : 0);
 
-        self::$steplog = [];
-        self::$stepindex = 0;
-        self::$scenarionumber++;
-        self::$scenarioname = $name;
+        self::behatcontrol_progress()->start_scenario($name, $totalsteps);
         self::$nobrowsernoticed = false;
-        self::$stepstarted = null;
     }
 
     /**
@@ -180,7 +149,7 @@ class behat_tool_behatcontrol extends behat_base {
      * @BeforeStep
      */
     public function behatcontrol_before_step(BeforeStepScope $scope): void {
-        self::$stepindex++;
+        self::behatcontrol_progress()->start_step();
 
         if (!$this->behatcontrol_active()) {
             $this->behatcontrol_notice_no_browser();
@@ -194,15 +163,11 @@ class behat_tool_behatcontrol extends behat_base {
                 'keyword' => trim($step->getKeyword()),
                 'steptext' => $step->getText(),
                 'location' => $this->behatcontrol_location($scope->getFeature()->getFile(), $step->getLine()),
-                'scenario' => self::$scenarioname,
-                'stepindex' => self::$stepindex,
-                'totalsteps' => self::$totalsteps,
-                'scenarionumber' => self::$scenarionumber,
-            ]);
+            ] + self::behatcontrol_progress()->fields());
 
             // Started after the wait, so that a step's reported duration is how long the step took and
             // not how long somebody left the run paused looking at it.
-            self::$stepstarted = microtime(true);
+            self::behatcontrol_progress()->step_running();
         } catch (Throwable $e) {
             // The control bar must never fail a test. Let the step run as if it were not there.
             return;
@@ -242,21 +207,8 @@ class behat_tool_behatcontrol extends behat_base {
             }
 
             $step = $scope->getStep();
-            $duration = self::$stepstarted === null ? 0 : microtime(true) - self::$stepstarted;
-            self::$stepstarted = null;
-            self::$runtime += $duration;
-
-            self::$steplog[] = [
-                'index' => self::$stepindex,
-                'keyword' => trim($step->getKeyword()),
-                'text' => $step->getText(),
-                'result' => $failed ? 'failed' : 'passed',
-                'duration' => round($duration, 2),
-                'message' => $failed ? $message : '',
-            ];
-            if (count(self::$steplog) > self::LOG_LENGTH) {
-                self::$steplog = array_slice(self::$steplog, -self::LOG_LENGTH);
-            }
+            $progress = self::behatcontrol_progress();
+            $duration = $progress->finish_step(trim($step->getKeyword()), $step->getText(), $failed, $message);
 
             $state = self::behatcontrol_state()->update([
                 'result' => $failed ? 'failed' : 'passed',
@@ -264,7 +216,7 @@ class behat_tool_behatcontrol extends behat_base {
                 'prevkeyword' => trim($step->getKeyword()),
                 'prevtext' => $step->getText(),
                 'prevduration' => round($duration, 2),
-                'runtime' => round(self::$runtime, 1),
+                'runtime' => round($progress->runtime(), 1),
             ]);
 
             if (!$failed || empty($state['pauseonfail'])) {
@@ -277,11 +229,7 @@ class behat_tool_behatcontrol extends behat_base {
                 'keyword' => trim($step->getKeyword()),
                 'steptext' => $step->getText(),
                 'location' => $this->behatcontrol_location($scope->getFeature()->getFile(), $step->getLine()),
-                'scenario' => self::$scenarioname,
-                'stepindex' => self::$stepindex,
-                'totalsteps' => self::$totalsteps,
-                'scenarionumber' => self::$scenarionumber,
-            ], rules::PAUSED);
+            ] + $progress->fields(), rules::PAUSED);
         } catch (Throwable $e) {
             return;
         }
@@ -305,12 +253,13 @@ class behat_tool_behatcontrol extends behat_base {
 
         self::behatcontrol_state()->change(fn(array $current) => rules::take_control($current));
 
+        $fields = self::behatcontrol_progress()->fields();
         $aborted = $this->behatcontrol_wait([
             'keyword' => '',
             'steptext' => 'I take control of the behat run',
             'location' => '',
-            'scenario' => self::$scenarioname,
-            'stepindex' => self::$stepindex,
+            'scenario' => $fields['scenario'],
+            'stepindex' => $fields['stepindex'],
         ]);
 
         if ($aborted) {
@@ -332,6 +281,19 @@ class behat_tool_behatcontrol extends behat_base {
         }
 
         return self::$state;
+    }
+
+    /**
+     * How far the run has got, created on first use.
+     *
+     * @return progress
+     */
+    protected static function behatcontrol_progress(): progress {
+        if (self::$progress === null) {
+            self::$progress = new progress(\core\di::get(\core\clock::class));
+        }
+
+        return self::$progress;
     }
 
     /**
@@ -380,7 +342,8 @@ class behat_tool_behatcontrol extends behat_base {
                 return;
             }
 
-            $name = self::$scenarioname !== '' ? '"' . self::$scenarioname . '"' : 'this scenario';
+            $scenario = self::behatcontrol_progress()->fields()['scenario'];
+            $name = $scenario !== '' ? '"' . $scenario . '"' : 'this scenario';
             fwrite(STDOUT, "\nBehat control: {$name} has no '@javascript' tag, so it runs without a " .
                 "browser and the control bar cannot be shown. The bar returns on the next " .
                 "'@javascript' scenario.\n");
@@ -417,7 +380,7 @@ class behat_tool_behatcontrol extends behat_base {
                 'prevtext' => (string) $state['prevtext'],
                 'prevduration' => (float) $state['prevduration'],
                 'runtime' => (float) $state['runtime'],
-                'steps' => self::$steplog,
+                'steps' => self::behatcontrol_progress()->steps(),
             ] + $stepinfo);
 
             if ($commands) {
