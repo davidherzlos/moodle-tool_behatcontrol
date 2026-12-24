@@ -39,6 +39,15 @@ class rules {
     /** @var string The user asked for the run to stop. */
     public const ABORTED = 'aborted';
 
+    /** @var string Stop the run. */
+    public const MOVE_ABORT = 'abort';
+
+    /** @var string Let the step execute. */
+    public const MOVE_RUN = 'run';
+
+    /** @var string Keep the run paused and check again. */
+    public const MOVE_WAIT = 'wait';
+
     /**
      * Whether a step should trigger the configured breakpoint.
      *
@@ -154,5 +163,71 @@ class rules {
         }
 
         return $state;
+    }
+
+    /**
+     * The state on arriving at a step: a matching breakpoint pauses a playing run.
+     *
+     * A breakpoint only ever pauses; it must not restart a run the user has already paused.
+     *
+     * @param array $state
+     * @param string $steptext The step arrived at.
+     * @return array
+     */
+    public static function arrive(array $state, string $steptext): array {
+        if ($state['state'] === self::PLAYING && self::matches_break((string) $state['break'], $steptext)) {
+            $state['state'] = self::PAUSED;
+        }
+
+        return $state;
+    }
+
+    /**
+     * What to do next in this state.
+     *
+     * @param array $state
+     * @return string One of the MOVE_ constants.
+     */
+    public static function next_move(array $state): string {
+        return match ($state['state']) {
+            self::ABORTED => self::MOVE_ABORT,
+            self::STEP, self::PLAYING => self::MOVE_RUN,
+            default => self::MOVE_WAIT,
+        };
+    }
+
+    /**
+     * The state once the single step has been let through, so the next step pauses again.
+     *
+     * @param array $state
+     * @return array
+     */
+    public static function step_taken(array $state): array {
+        return array_merge($state, ['state' => self::PAUSED]);
+    }
+
+    /**
+     * Whether the bar must be told a step is now running.
+     *
+     * Otherwise it would still be drawn as paused, leaving its buttons as hit-test targets, and Selenium
+     * would refuse to click a page element underneath them with "element click intercepted". While
+     * playing on, the bar already shows that, so continuous playback stays at one round trip.
+     *
+     * @param string $sent The state the bar was last drawn with.
+     * @param string $now The state now.
+     * @return bool
+     */
+    public static function show_running(string $sent, string $now): bool {
+        return $now === self::STEP || ($now === self::PLAYING && $sent !== self::PLAYING);
+    }
+
+    /**
+     * How long to wait before a step, for slow motion.
+     *
+     * @param array $state
+     * @return int Milliseconds; 0 unless playing.
+     */
+    public static function delay_ms(array $state): int {
+        return $state['state'] === self::PLAYING ? max(0, (int) $state['speed']) : 0;
     }
 }
