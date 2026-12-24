@@ -25,6 +25,9 @@ namespace tool_behatcontrol\local\browser;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 interface bar {
+    /** @var string Shown while a step executes, so the bar keeps out of the way of the page under test. */
+    public const RUNNING = 'running';
+
     /**
      * Show this in the browser and return what the user clicked since the last call.
      *

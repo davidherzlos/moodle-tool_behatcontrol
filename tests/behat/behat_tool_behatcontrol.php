@@ -36,7 +36,7 @@ use Behat\Testwork\Hook\Scope\BeforeSuiteScope;
 use Behat\Testwork\Tester\Result\TestResult;
 use tool_behatcontrol\local\browser\bar;
 use tool_behatcontrol\local\browser\mink_bar;
-use tool_behatcontrol\local\control\command;
+use tool_behatcontrol\local\control\controller;
 use tool_behatcontrol\local\control\progress;
 use tool_behatcontrol\local\control\rules;
 use tool_behatcontrol\state;
@@ -58,9 +58,6 @@ use tool_behatcontrol\state;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class behat_tool_behatcontrol extends behat_base {
-    /** @var int Microseconds between polls of the browser and the state file while paused. */
-    public const POLL_INTERVAL = 200000;
-
     /** @var string The environment variable that switches the control bar on for a run. */
     public const CONTROL_VARIABLE = 'MOODLE_BEHAT_CONTROL';
 
@@ -78,6 +75,9 @@ class behat_tool_behatcontrol extends behat_base {
 
     /** @var progress|null How far the run has got, shared by every scenario of this process. */
     protected static $progress = null;
+
+    /** @var controller|null The wait before each step, shared by every scenario of this process. */
+    protected static $controller = null;
 
     // The Moodle coding style accepts the other Behat hook tags, but not @BeforeSuite, which Behat needs here.
     // phpcs:disable moodle.Commenting.ValidTags.Invalid
@@ -159,7 +159,7 @@ class behat_tool_behatcontrol extends behat_base {
         $aborted = false;
         try {
             $step = $scope->getStep();
-            $aborted = $this->behatcontrol_wait([
+            $aborted = $this->behatcontrol_controller()->wait([
                 'keyword' => trim($step->getKeyword()),
                 'steptext' => $step->getText(),
                 'location' => $this->behatcontrol_location($scope->getFeature()->getFile(), $step->getLine()),
@@ -225,7 +225,7 @@ class behat_tool_behatcontrol extends behat_base {
 
             // Freeze on the failure. An abort chosen here is left in the state file: the remaining steps
             // of a failed scenario are skipped by Behat, so it takes effect at the next scenario.
-            $this->behatcontrol_wait([
+            $this->behatcontrol_controller()->wait([
                 'keyword' => trim($step->getKeyword()),
                 'steptext' => $step->getText(),
                 'location' => $this->behatcontrol_location($scope->getFeature()->getFile(), $step->getLine()),
@@ -254,7 +254,7 @@ class behat_tool_behatcontrol extends behat_base {
         self::behatcontrol_state()->change(fn(array $current) => rules::take_control($current));
 
         $fields = self::behatcontrol_progress()->fields();
-        $aborted = $this->behatcontrol_wait([
+        $aborted = $this->behatcontrol_controller()->wait([
             'keyword' => '',
             'steptext' => 'I take control of the behat run',
             'location' => '',
@@ -310,6 +310,24 @@ class behat_tool_behatcontrol extends behat_base {
     }
 
     /**
+     * The wait before each step, created on first use.
+     *
+     * @return controller
+     */
+    protected function behatcontrol_controller(): controller {
+        if (self::$controller === null) {
+            self::$controller = new controller(
+                self::behatcontrol_state(),
+                self::behatcontrol_progress(),
+                $this->behatcontrol_bar(),
+                usleep(...)
+            );
+        }
+
+        return self::$controller;
+    }
+
+    /**
      * Whether the hooks should do anything for this step.
      *
      * @return bool
@@ -349,71 +367,6 @@ class behat_tool_behatcontrol extends behat_base {
                 "'@javascript' scenario.\n");
         } catch (Throwable $e) {
             return;
-        }
-    }
-
-    /**
-     * Render the bar, apply whatever the user clicked, and block while the state says paused.
-     *
-     * @param array $stepinfo Display fields describing the step in question.
-     * @param string|null $forcestate State to switch to before waiting, e.g. pause on failure.
-     * @return bool Whether the user asked for the run to be aborted.
-     */
-    protected function behatcontrol_wait(array $stepinfo, ?string $forcestate = null): bool {
-        $state = self::behatcontrol_state()->update($stepinfo + ($forcestate ? ['state' => $forcestate] : []));
-
-        // Saved only when the breakpoint changes the state, as before.
-        if (rules::arrive($state, $stepinfo['steptext']) !== $state) {
-            $state = self::behatcontrol_state()->change(fn(array $current) => rules::arrive($current, $stepinfo['steptext']));
-        }
-
-        while (true) {
-            $sentstate = $state['state'];
-            $commands = $this->behatcontrol_bar()->sync([
-                'state' => $state['state'],
-                'speed' => (int) $state['speed'],
-                'pauseonfail' => !empty($state['pauseonfail']),
-                'break' => (string) $state['break'],
-                'result' => (string) $state['result'],
-                'resultmessage' => (string) $state['resultmessage'],
-                'prevkeyword' => (string) $state['prevkeyword'],
-                'prevtext' => (string) $state['prevtext'],
-                'prevduration' => (float) $state['prevduration'],
-                'runtime' => (float) $state['runtime'],
-                'steps' => self::behatcontrol_progress()->steps(),
-            ] + $stepinfo);
-
-            if ($commands) {
-                $state = self::behatcontrol_state()->change(
-                    fn(array $current) => rules::apply_commands($current, command::from_list($commands))
-                );
-            }
-
-            $move = rules::next_move($state);
-            if ($move === rules::MOVE_ABORT) {
-                return true;
-            }
-
-            if ($move === rules::MOVE_RUN) {
-                if ($state['state'] === rules::STEP) {
-                    self::behatcontrol_state()->change(fn(array $current) => rules::step_taken($current));
-                }
-                if (rules::show_running($sentstate, $state['state'])) {
-                    $this->behatcontrol_bar()->sync(['state' => 'running'] + $stepinfo);
-                }
-                $delay = rules::delay_ms($state);
-                if ($delay > 0) {
-                    usleep($delay * 1000);
-                }
-                return false;
-            }
-
-            // Paused. The poll doubles as keepalive traffic: the Selenium node kills sessions that are
-            // idle for sessionTimeout (300s by default), which an unattended pause would otherwise hit.
-            usleep(self::POLL_INTERVAL);
-
-            // Re-read so that changes made by cli/control.php are picked up too.
-            $state = self::behatcontrol_state()->read();
         }
     }
 
