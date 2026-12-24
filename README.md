@@ -189,10 +189,12 @@ on every run and can be deleted when no run is in progress.
 
 - The code that draws and updates the bar around each step is wrapped in a try/catch, so an error in it
   doesn't fail your scenario. If the bar stops showing up, the run just carries on without it.
-- `js/controlbar.js` is injected over WebDriver, not served as a web asset. If you edit it you must bump
-  `VERSION` in that file *and* `JS_VERSION` in the context class, or browsers keep serving the old bar.
+- The bar is the AMD module `amd/src/controlbar-lazy.js`, loaded into the page under test with
+  `require()`, the way Moodle's own Behat steps run JavaScript. If you edit it, rebuild it with
+  `npx grunt amd` and commit `amd/build` too; then purge caches, or work with `$CFG->cachejs = false`,
+  or browsers keep the old bar.
 - If you ever see `element click intercepted ... <div data-behat-control>`, the `pointer-events` rules in
-  `controlbar.js` have regressed. The bar is meant to be invisible to clicks.
+  `controlbar-lazy.js` have regressed. The bar is meant to be invisible to clicks.
 
 ## License
 
