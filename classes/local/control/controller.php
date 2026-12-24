@@ -52,6 +52,50 @@ class controller {
     }
 
     /**
+     * The step is about to run: show it, wait while paused, then time it from here.
+     *
+     * @param array $step The step's keyword, steptext and location.
+     * @return bool Whether the user asked for the run to be aborted.
+     */
+    public function step_starting(array $step): bool {
+        $aborted = $this->wait($step + $this->progress->fields());
+
+        // Started after the wait, so that a step's reported duration is how long the step took and not
+        // how long somebody left the run paused looking at it.
+        $this->progress->step_running();
+
+        return $aborted;
+    }
+
+    /**
+     * The step has run: log it, save its result for the bar and the CLI, and hold on a failure if asked.
+     *
+     * @param array $step The step's keyword, steptext and location.
+     * @param bool $failed Whether the step failed.
+     * @param string $message What went wrong, if anything.
+     */
+    public function step_finished(array $step, bool $failed, string $message): void {
+        $duration = $this->progress->finish_step($step['keyword'], $step['steptext'], $failed, $message);
+
+        $state = $this->state->update([
+            'result' => $failed ? 'failed' : 'passed',
+            'resultmessage' => $message,
+            'prevkeyword' => $step['keyword'],
+            'prevtext' => $step['steptext'],
+            'prevduration' => round($duration, 2),
+            'runtime' => round($this->progress->runtime(), 1),
+        ]);
+
+        if (!$failed || empty($state['pauseonfail'])) {
+            return;
+        }
+
+        // Freeze on the failure. An abort chosen here is left in the state file: the remaining steps of a
+        // failed scenario are skipped by Behat, so it takes effect at the next scenario.
+        $this->wait($step + $this->progress->fields(), rules::PAUSED);
+    }
+
+    /**
      * Render the bar, apply whatever the user clicked, and block while the state says paused.
      *
      * @param array $stepinfo Display fields describing the step in question.

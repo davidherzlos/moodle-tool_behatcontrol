@@ -31,6 +31,8 @@ require_once(__DIR__ . '/../../../../../lib/behat/behat_base.php');
 use Behat\Behat\Hook\Scope\AfterStepScope;
 use Behat\Behat\Hook\Scope\BeforeScenarioScope;
 use Behat\Behat\Hook\Scope\BeforeStepScope;
+use Behat\Gherkin\Node\FeatureNode;
+use Behat\Gherkin\Node\StepNode;
 use Behat\Mink\Exception\ExpectationException;
 use Behat\Testwork\Hook\Scope\BeforeSuiteScope;
 use Behat\Testwork\Tester\Result\TestResult;
@@ -158,16 +160,8 @@ class behat_tool_behatcontrol extends behat_base {
 
         $aborted = false;
         try {
-            $step = $scope->getStep();
-            $aborted = $this->behatcontrol_controller()->wait([
-                'keyword' => trim($step->getKeyword()),
-                'steptext' => $step->getText(),
-                'location' => $this->behatcontrol_location($scope->getFeature()->getFile(), $step->getLine()),
-            ] + self::behatcontrol_progress()->fields());
-
-            // Started after the wait, so that a step's reported duration is how long the step took and
-            // not how long somebody left the run paused looking at it.
-            self::behatcontrol_progress()->step_running();
+            $step = $this->behatcontrol_step($scope->getStep(), $scope->getFeature());
+            $aborted = $this->behatcontrol_controller()->step_starting($step);
         } catch (Throwable $e) {
             // The control bar must never fail a test. Let the step run as if it were not there.
             return;
@@ -175,10 +169,7 @@ class behat_tool_behatcontrol extends behat_base {
 
         // Thrown outside the catch above so that an abort is not swallowed as a control bar error.
         if ($aborted) {
-            throw new ExpectationException(
-                'Behat run aborted from the browser control bar.',
-                $this->getSession()
-            );
+            throw $this->behatcontrol_aborted();
         }
     }
 
@@ -206,30 +197,8 @@ class behat_tool_behatcontrol extends behat_base {
                 $message = shorten_text($result->getException()->getMessage(), 300, true);
             }
 
-            $step = $scope->getStep();
-            $progress = self::behatcontrol_progress();
-            $duration = $progress->finish_step(trim($step->getKeyword()), $step->getText(), $failed, $message);
-
-            $state = self::behatcontrol_state()->update([
-                'result' => $failed ? 'failed' : 'passed',
-                'resultmessage' => $message,
-                'prevkeyword' => trim($step->getKeyword()),
-                'prevtext' => $step->getText(),
-                'prevduration' => round($duration, 2),
-                'runtime' => round($progress->runtime(), 1),
-            ]);
-
-            if (!$failed || empty($state['pauseonfail'])) {
-                return;
-            }
-
-            // Freeze on the failure. An abort chosen here is left in the state file: the remaining steps
-            // of a failed scenario are skipped by Behat, so it takes effect at the next scenario.
-            $this->behatcontrol_controller()->wait([
-                'keyword' => trim($step->getKeyword()),
-                'steptext' => $step->getText(),
-                'location' => $this->behatcontrol_location($scope->getFeature()->getFile(), $step->getLine()),
-            ] + $progress->fields(), rules::PAUSED);
+            $step = $this->behatcontrol_step($scope->getStep(), $scope->getFeature());
+            $this->behatcontrol_controller()->step_finished($step, $failed, $message);
         } catch (Throwable $e) {
             return;
         }
@@ -263,10 +232,7 @@ class behat_tool_behatcontrol extends behat_base {
         ]);
 
         if ($aborted) {
-            throw new ExpectationException(
-                'Behat run aborted from the browser control bar.',
-                $this->getSession()
-            );
+            throw $this->behatcontrol_aborted();
         }
     }
 
@@ -371,17 +337,29 @@ class behat_tool_behatcontrol extends behat_base {
     }
 
     /**
-     * Short "file.feature:12" label for the bar.
+     * A step as the bar and the state file describe it.
      *
-     * @param string|null $file
-     * @param int|null $line
-     * @return string
+     * @param StepNode $step
+     * @param FeatureNode $feature The feature the step belongs to.
+     * @return array The keyword, steptext and a short "file.feature:12" location.
      */
-    protected function behatcontrol_location(?string $file, ?int $line): string {
-        if (empty($file)) {
-            return '';
-        }
+    protected function behatcontrol_step(StepNode $step, FeatureNode $feature): array {
+        $file = $feature->getFile();
+        $line = $step->getLine();
 
-        return basename($file) . ($line ? ':' . $line : '');
+        return [
+            'keyword' => trim($step->getKeyword()),
+            'steptext' => $step->getText(),
+            'location' => empty($file) ? '' : basename($file) . ($line ? ':' . $line : ''),
+        ];
+    }
+
+    /**
+     * The failure that stops the run when the user aborts it.
+     *
+     * @return ExpectationException
+     */
+    protected function behatcontrol_aborted(): ExpectationException {
+        return new ExpectationException('Behat run aborted from the browser control bar.', $this->getSession());
     }
 }

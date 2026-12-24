@@ -226,6 +226,132 @@ final class controller_test extends \advanced_testcase {
     }
 
     /**
+     * A step about to run is shown with how far the run has got, and is timed from when it is let through.
+     */
+    public function test_step_starting(): void {
+        $this->store->values = ['enabled' => true, 'state' => rules::PLAYING];
+        $this->bar->clicks = [[]];
+        $this->progress->start_scenario('Log in', 2);
+        $this->progress->start_step();
+
+        $this->assertFalse($this->controller->step_starting(self::step()));
+
+        $this->assertSame(self::step() + $this->progress->fields(), array_intersect_key(
+            $this->bar->payloads[0],
+            self::step() + $this->progress->fields()
+        ));
+        $this->clock->bump(3);
+        $this->assertSame(3.0, $this->progress->finish_step('Given', 'I log in', false, ''));
+    }
+
+    /**
+     * Time spent paused before a step is not counted as the step's own time.
+     */
+    public function test_step_starting_paused(): void {
+        $this->store->values = ['enabled' => true, 'state' => rules::PAUSED];
+        $this->bar->clicks = [[], ['play']];
+        $this->duringsleep = function (): void {
+            $this->clock->bump(60);
+        };
+        $this->progress->start_scenario('Log in', 1);
+        $this->progress->start_step();
+
+        $this->assertFalse($this->controller->step_starting(self::step()));
+
+        $this->clock->bump(2);
+        $this->assertSame(2.0, $this->progress->finish_step('Given', 'I log in', false, ''));
+    }
+
+    /**
+     * Stop in the bar before a step aborts the run.
+     */
+    public function test_step_starting_abort(): void {
+        $this->store->values = ['enabled' => true, 'state' => rules::PAUSED];
+        $this->bar->clicks = [['abort']];
+        $this->progress->start_scenario('Log in', 1);
+        $this->progress->start_step();
+
+        $this->assertTrue($this->controller->step_starting(self::step()));
+    }
+
+    /**
+     * A finished step is logged and its result saved for the bar and the CLI, without holding the run.
+     */
+    public function test_step_finished(): void {
+        $this->store->values = ['enabled' => true, 'state' => rules::PLAYING, 'pauseonfail' => true];
+        $this->start_step(2);
+
+        $this->controller->step_finished(self::step(), false, '');
+
+        $this->assertSame([], $this->bar->payloads);
+        $this->assertCount(1, $this->progress->steps());
+        $saved = array_intersect_key($this->store->values, array_flip(
+            ['result', 'resultmessage', 'prevkeyword', 'prevtext', 'prevduration', 'runtime']
+        ));
+        $this->assertEquals([
+            'result' => 'passed',
+            'resultmessage' => '',
+            'prevkeyword' => 'Given',
+            'prevtext' => 'I log in',
+            'prevduration' => 2.0,
+            'runtime' => 2.0,
+        ], $saved);
+        $this->assertSame(2.0, $this->store->values['prevduration']);
+        $this->assertSame(2.0, $this->store->values['runtime']);
+    }
+
+    /**
+     * With pause on failure, a failed step holds the run on the failed page until play is pressed.
+     */
+    public function test_step_finished_failed_pauses(): void {
+        $this->store->values = ['enabled' => true, 'state' => rules::PLAYING, 'pauseonfail' => true];
+        $this->bar->clicks = [['play']];
+        $this->start_step(1);
+
+        $this->controller->step_finished(self::step(), true, 'Text not found');
+
+        $this->assertSame(rules::PAUSED, $this->bar->payloads[0]['state']);
+        $this->assertSame('failed', $this->bar->payloads[0]['result']);
+        $this->assertSame('Text not found', $this->bar->payloads[0]['resultmessage']);
+        $this->assertSame(1, $this->bar->payloads[0]['stepindex']);
+    }
+
+    /**
+     * Without pause on failure, a failed step is only saved.
+     */
+    public function test_step_finished_failed_without_pause(): void {
+        $this->store->values = ['enabled' => true, 'state' => rules::PLAYING, 'pauseonfail' => false];
+        $this->start_step(1);
+
+        $this->controller->step_finished(self::step(), true, 'Text not found');
+
+        $this->assertSame([], $this->bar->payloads);
+        $this->assertSame('failed', $this->store->values['result']);
+        $this->assertSame('Text not found', $this->store->values['resultmessage']);
+    }
+
+    /**
+     * Start a scenario and one step in it that has been running for some time.
+     *
+     * @param int $seconds How long the step has been running.
+     */
+    private function start_step(int $seconds): void {
+        $this->progress->start_scenario('Log in', 2);
+        $this->progress->start_step();
+        $this->progress->step_running();
+        $this->clock->bump($seconds);
+    }
+
+    /**
+     * A step as the Behat hooks describe it, before the progress fields are added.
+     *
+     * @return array
+     */
+    private static function step(): array {
+        return ['keyword' => 'Given', 'steptext' => 'I log in', 'location' => 'login.feature:7'];
+    }
+
+    /**
      * The step about to run, as the Behat hooks describe it.
      *
      * @return array
