@@ -645,8 +645,7 @@ function renderLog() {
 }
 
 /* eslint-disable complexity */
-// Too complex for Moodle's eslint rules; it is split up in the next refactoring step, which also
-// removes this exception.
+// Too complex for Moodle's eslint rules; this exception goes when the module is split up.
 /**
  * Redraw the whole bar from what PHP last sent.
  */
