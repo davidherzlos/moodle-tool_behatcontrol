@@ -35,22 +35,36 @@ use PHPUnit\Framework\Attributes\DataProvider;
  * @covers     \tool_behatcontrol\local\browser\mink_bar
  */
 final class mink_bar_test extends \basic_testcase {
+    /** @var array What the page answers when it has no Moodle JavaScript loader. */
+    private const NO_LOADER = ['loader' => false];
+
     /** @var string[] Scripts evaluated in the page, in order. */
     private array $evaluated = [];
 
     /** @var string[] Scripts executed in the page, in order. */
     private array $executed = [];
 
+    /** @var int[] Every sleep asked for, in microseconds. */
+    private array $sleeps = [];
+
+    /** @var string[] Every message printed for the terminal. */
+    private array $notices = [];
+
+    /** @var string The address of the page in the fake browser. */
+    private string $url = 'http://localhost/course/view.php?id=2';
+
     /**
      * A bar on a fake browser.
      *
      * @param array $answers What the page returns to each evaluated script, in order; the last one repeats.
+     *     Null means the module is not loaded yet.
      * @param bool $started Whether the browser session has started.
      * @return mink_bar
      */
     private function bar(array $answers, bool $started = true): mink_bar {
         $session = $this->createMock(Session::class);
         $session->method('isStarted')->willReturn($started);
+        $session->method('getCurrentUrl')->willReturnCallback(fn() => $this->url);
         $session->method('evaluateScript')->willReturnCallback(function (string $script) use (&$answers) {
             $this->evaluated[] = $script;
             return count($answers) > 1 ? array_shift($answers) : reset($answers);
@@ -62,7 +76,15 @@ final class mink_bar_test extends \basic_testcase {
         $mink = $this->createStub(Mink::class);
         $mink->method('getSession')->willReturn($session);
 
-        return new mink_bar($mink);
+        return new mink_bar(
+            $mink,
+            function (int $microseconds): void {
+                $this->sleeps[] = $microseconds;
+            },
+            function (string $message): void {
+                $this->notices[] = $message;
+            }
+        );
     }
 
     /**
@@ -77,17 +99,17 @@ final class mink_bar_test extends \basic_testcase {
     }
 
     /**
-     * A bar already on the page gets the payload and gives back the clicks, oldest first.
+     * A bar already loaded on the page gets the payload and gives back the clicks, oldest first.
      */
     public function test_sync_with_bar_on_page(): void {
         $bar = $this->bar([['commands' => ['play', 'speed:500']]]);
 
         $this->assertSame(['play', 'speed:500'], $bar->sync(['state' => 'paused', 'break' => 'a/b']));
         $this->assertCount(1, $this->evaluated);
-        $this->assertStringContainsString('window.__behatctrl.sync(', $this->evaluated[0]);
+        $this->assertStringContainsString("require('" . mink_bar::MODULE . "').sync(", $this->evaluated[0]);
         $this->assertStringContainsString('"break":"a/b"', $this->evaluated[0]);
-        $this->assertStringContainsString('version === ' . mink_bar::JS_VERSION, $this->evaluated[0]);
         $this->assertSame([], $this->executed);
+        $this->assertSame([], $this->sleeps);
     }
 
     /**
@@ -104,15 +126,47 @@ final class mink_bar_test extends \basic_testcase {
     }
 
     /**
-     * A missing or outdated bar is put on the page, then synced again.
+     * After a page change the module is loaded, then synced as soon as it is ready.
      */
-    public function test_sync_injects_missing_bar(): void {
-        $bar = $this->bar([null, ['commands' => ['next']]]);
+    public function test_sync_loads_module(): void {
+        $bar = $this->bar([null, null, ['commands' => ['next']]]);
 
         $this->assertSame(['next'], $bar->sync(['state' => 'paused']));
-        $this->assertSame([file_get_contents(__DIR__ . '/../../../js/controlbar.js')], $this->executed);
-        $this->assertCount(2, $this->evaluated);
-        $this->assertSame($this->evaluated[0], $this->evaluated[1]);
+        $this->assertSame(["require(['" . mink_bar::MODULE . "']);"], $this->executed);
+        $this->assertSame([mink_bar::LOAD_INTERVAL, mink_bar::LOAD_INTERVAL], $this->sleeps);
+        $this->assertCount(3, $this->evaluated);
+    }
+
+    /**
+     * A module that does not load in time gives no clicks, and the reset waits until it reaches the bar.
+     */
+    public function test_sync_module_never_loads(): void {
+        $bar = $this->bar([null]);
+
+        $this->assertSame([], $bar->sync(['state' => 'paused']));
+        $this->assertCount(mink_bar::LOAD_ATTEMPTS, $this->sleeps);
+
+        $bar->sync(['state' => 'paused']);
+        $this->assertStringContainsString('"reset":true', end($this->evaluated));
+    }
+
+    /**
+     * A page without Moodle's JavaScript loader gets no bar, and the terminal is told once per page.
+     */
+    public function test_sync_without_loader(): void {
+        $bar = $this->bar([self::NO_LOADER]);
+
+        $this->assertSame([], $bar->sync(['state' => 'paused']));
+        $bar->sync(['state' => 'paused']);
+        $this->url = 'http://localhost/pluginfile.php/1/file.pdf';
+        $bar->sync(['state' => 'paused']);
+
+        $this->assertSame([], $this->executed);
+        $this->assertSame([], $this->sleeps);
+        $this->assertCount(2, $this->notices);
+        $this->assertStringContainsString('http://localhost/course/view.php?id=2', $this->notices[0]);
+        $this->assertStringContainsString('cli/control.php', $this->notices[0]);
+        $this->assertStringContainsString('file.pdf', $this->notices[1]);
     }
 
     /**
@@ -133,7 +187,6 @@ final class mink_bar_test extends \basic_testcase {
      */
     public static function unusable_answer_provider(): array {
         return [
-            'Nothing, even after injecting' => [null],
             'Empty' => [[]],
             'Commands that are not a list' => [['commands' => 'play']],
             'No commands' => [['commands' => []]],
