@@ -4,21 +4,11 @@
 ![Moodle 4.5 to 5.3](https://img.shields.io/badge/Moodle-4.5%20to%205.3-f98012)
 ![License GPL v3 or later](https://img.shields.io/badge/license-GPL%20v3%20or%20later-blue)
 
-Watch a Behat run in the browser, and pause it, step through it or slow it down from a control bar on the
-page itself.
-
-![The control bar, held on a failed step over a Moodle course page](docs/screenshot.png)
-
-A Behat scenario normally runs too fast to follow, and all you see is a line of dots in the terminal. With
-this plugin the run stops at its first step and waits. A bar at the bottom of the browser shows which test
-is running, every step so far with its time and result, and the step that comes next. You decide when it
-carries on.
-
 ## Contents
 
-- [Supported Moodle versions](#supported-moodle-versions)
+- [Introduction](#introduction)
 - [Who is it for](#who-is-it-for)
-- [What you can do](#what-you-can-do)
+- [Features](#features)
 - [Requirements](#requirements)
 - [Installing via uploaded ZIP file](#installing-via-uploaded-zip-file)
 - [Installing manually](#installing-manually)
@@ -35,22 +25,16 @@ carries on.
 - [How it was built](#how-it-was-built)
 - [License](#license)
 
-## Supported Moodle versions
 
-| Moodle | PHP | Branch |
-|---|---|---|
-| 4.5 LTS | 8.1 to 8.3 | `master` |
-| 5.0 | 8.2 to 8.4 | `master` |
-| 5.1 | 8.2 to 8.4 | `master` |
-| 5.2 | 8.3 to 8.4 | `master` |
-| 5.3 LTS | 8.3 to 8.4 | `master` |
+## Introduction
 
-One branch serves every version. Continuous integration runs the checks and tests on each of them.
+Watch a Behat run in the browser, and pause it, step through it or slow it down from a control bar on the
+page itself.
 
-**Folder paths.** Paths in this file use the Moodle 4.5 layout. From Moodle 5.1, the code lives in a
-`public` folder: put `public/` in front of `admin/tool/` wherever it appears, so
-`admin/tool/behatcontrol` becomes `public/admin/tool/behatcontrol`. Other paths, such as
-`admin/cli/upgrade.php`, stay the same.
+![The control bar, held on a failed step over a Moodle course page](docs/screenshot.png)
+A Behat scenario normally runs too fast to follow. With this plugin the run stops at its first step
+and waits. A bar at the bottom of the browser shows which test is running, every step so far with
+its time and result, and the step that comes next. You decide when it carries on.
 
 ## Who is it for
 
@@ -58,11 +42,11 @@ One branch serves every version. Continuous integration runs the checks and test
   step that fails.
 - **QA testers** who move through a test step by step, look at the real page between steps, and need to
   find their way around long scenarios.
-- **Product managers, stakeholders and clients** who want to see how a feature works by watching the
+- **General users** who want to see how a feature works by watching the
   scenario that describes it, at their own pace.
 - **Anyone learning Behat**, who can see what each step does to the page as it happens.
 
-## What you can do
+## Features
 
 - **Pause and continue** a run, or **run one step at a time**.
 - **Slow it down**, with a delay of up to 2 seconds before each step.
@@ -79,8 +63,12 @@ capabilities to your site.
 
 ## Requirements
 
-- Moodle 4.5 or later (see [Supported Moodle versions](#supported-moodle-versions)).
-- A working Behat setup with a real browser, such as Selenium with Chrome or Firefox.
+- Moodle 4.5 or later.
+- A working Behat setup that drives a real browser through WebDriver: a local ChromeDriver or Selenium,
+  Selenium in Docker, or [moodle-docker](https://github.com/moodlehq/moodle-docker). The plugin has been
+  tested with Chrome.
+- A way to see that browser while the run is going (see [Quick start](#quick-start)).
+  With Docker, this usually needs one extra setting.
 - Scenarios tagged `@javascript`. Scenarios without it run without a browser, so there is no page to show
   the bar on (see [Troubleshooting](#troubleshooting)).
 
@@ -95,12 +83,13 @@ capabilities to your site.
 
 The plugin can also be installed by putting the contents of this directory into
 
-    {your/moodle/dirroot}/admin/tool/behatcontrol
+    {your/moodle/dirroot}/admin/tool/behatcontrol           # Moodle 4.5 and 5.0
+    {your/moodle/dirroot}/public/admin/tool/behatcontrol    # Moodle 5.1 and later
 
 Afterwards, log in to your Moodle site as an admin and go to _Site administration > Notifications_ to
 complete the installation. Alternatively, you can run
 
-    $ php admin/cli/upgrade.php
+    $ php admin/cli/upgrade.php --non-interactive
 
 to complete the installation from the command line.
 
@@ -108,26 +97,51 @@ to complete the installation from the command line.
 
 This step is easy to miss, and Behat runs won't start without it. Installing a plugin changes the list of
 components that Behat checks when a run starts, so every run stops with _"Your behat test site is
-outdated"_ until you run:
+outdated"_ until you run, from your Moodle folder:
 
-    $ php admin/tool/behat/cli/init.php
+    $ php admin/tool/behat/cli/init.php           # Moodle 4.5 and 5.0
+    $ php public/admin/tool/behat/cli/init.php    # Moodle 5.1 and later
 
 This reinstalls the Behat test site and registers the plugin's step definitions. Do it again after every
 update of the plugin.
 
 ## Quick start
 
-Put `MOODLE_BEHAT_CONTROL=1` in front of the Behat command you already use (`init.php` prints one):
+1. **Start the run** with `MOODLE_BEHAT_CONTROL=1` in front of the Behat command you already use
+   (`init.php` prints one):
 
-```bash
-MOODLE_BEHAT_CONTROL=1 vendor/bin/behat --config /path/to/behatdata/behatrun/behat/behat.yml \
-    --tags="@mod_forum&&@javascript"
-```
+   ```bash
+   MOODLE_BEHAT_CONTROL=1 vendor/bin/behat --config /var/www/behatdata/behatrun/behat/behat.yml \
+       --tags="@mod_forum&&@javascript"
+   ```
 
-The terminal confirms that control is on, and the run pauses at its first step. Open the browser the run
-is driving: with [moodle-docker](https://github.com/moodlehq/moodle-docker), that is the noVNC view at
-<http://localhost:7900> (password `secret`), or the port in `MOODLE_DOCKER_SELENIUM_VNC_PORT`. The bar is at
-the bottom of the page. Press **▶ Play** to start.
+   The terminal confirms that control is on, and the run pauses at its first step.
+
+2. **Open the browser the run is driving.** The bar is drawn in that browser, so you need to see it. How
+   depends on where the browser runs; `wd_host` in the `$CFG->behat_profiles` of your `config.php` tells
+   you: `localhost` usually means your own computer, and a container name such as `selenium` means Docker.
+
+   - **On your own computer** (ChromeDriver, geckodriver or Selenium installed locally): the browser window
+     opens on your screen by itself. If no window appears, Behat runs it headless: remove `--headless` from
+     the browser arguments in `$CFG->behat_profiles` for the runs you want to watch.
+   - **Selenium in Docker** (the official `selenium/standalone-chrome` image): publish port 7900 when you
+     start the container, for example `docker run -p 4444:4444 -p 7900:7900 selenium/standalone-chrome`,
+     then open <http://localhost:7900> in your own browser. The password is `secret`.
+   - **[moodle-docker](https://github.com/moodlehq/moodle-docker)**: the browser view is off by default, and
+     it is VNC, not a web page, so no URL shows it. Set the port and start (or restart) the containers:
+
+     ```bash
+     export MOODLE_DOCKER_SELENIUM_VNC_PORT=5900
+     bin/moodle-docker-compose up -d
+     ```
+
+     Then connect a VNC viewer to `localhost:5900`, with the password `secret`. Any viewer works, such as
+     RealVNC Viewer, Remmina on Linux, or Screen Sharing on macOS (`vnc://localhost:5900` in Finder's
+     _Go > Connect to Server_).
+   - **A server or CI with no screen**: there is no browser to look at, but a paused run can still be steered
+     [from a terminal](#controlling-a-run-from-the-terminal).
+
+3. **Press ▶ Play** on the bar at the bottom of the page, or use any of its other controls.
 
 Without the variable, nothing changes: the run is not paused and no bar is shown. Because there is no
 setting to leave switched on, a run started by a colleague or by CI is never affected.
@@ -159,24 +173,30 @@ run to end there.
 
 ## Controlling a run from the terminal
 
-A second terminal can steer a run that is already going, with the same controls as the bar:
+A second terminal can steer a run that is already going, with the same controls as the bar. From your
+Moodle folder:
 
 ```bash
-php admin/tool/behatcontrol/cli/control.php status
-php admin/tool/behatcontrol/cli/control.php play
-php admin/tool/behatcontrol/cli/control.php pause
-php admin/tool/behatcontrol/cli/control.php next
-php admin/tool/behatcontrol/cli/control.php speed=500
-php admin/tool/behatcontrol/cli/control.php break='I log in as'
-php admin/tool/behatcontrol/cli/control.php pauseonfail=1
-php admin/tool/behatcontrol/cli/control.php abort
+# Moodle 4.5 and 5.0
+CONTROL=admin/tool/behatcontrol/cli/control.php
+# Moodle 5.1 and later
+CONTROL=public/admin/tool/behatcontrol/cli/control.php
+
+php $CONTROL status
+php $CONTROL play
+php $CONTROL pause
+php $CONTROL next
+php $CONTROL speed=500
+php $CONTROL break='I log in as'
+php $CONTROL pauseonfail=1
+php $CONTROL abort
 ```
 
 `status` shows the state, the current scenario and step, and the result of the last step. Commands take
 effect within a fraction of a second while the run is paused, or at the next step while it is playing. They
 can't switch the control on: only `MOODLE_BEHAT_CONTROL=1` on the Behat command does that.
 
-`php admin/tool/behatcontrol/cli/control.php --help` lists every action.
+`php $CONTROL --help` lists every action.
 
 ## Taking control from inside a feature
 
@@ -196,7 +216,8 @@ A Behat scenario is a readable description of a feature, and with this plugin it
 too:
 
 1. A developer starts the scenario with `MOODLE_BEHAT_CONTROL=1`.
-2. Everybody watches the browser, through noVNC or a shared screen.
+2. Everybody watches the browser (see [Quick start](#quick-start)), or a shared screen
+   showing it.
 3. `⏭ Run NEXT step` moves through the feature one step at a time, and the log shows each step in plain
    words. `Slow-mo` lets it play at a speed people can follow.
 4. A breakpoint, or `I take control of the behat run`, jumps straight to the interesting part.
@@ -215,8 +236,8 @@ The run uses the Behat test site, with the data the scenario creates, so nothing
 - The page may not be a Moodle page, such as a downloaded file. The terminal says so, and the run can still
   be controlled with `cli/control.php` until it reaches a Moodle page again.
 
-**Behat says the test site is outdated.** Run `php admin/tool/behat/cli/init.php` (see
-[After installing](#after-installing-re-initialise-behat)).
+**Behat says the test site is outdated.** Run Behat's `init.php` again (see
+[After installing](#after-installing-re-initialise-behat) for the path in your Moodle version).
 
 **The run seems frozen.** It is probably paused. Run `cli/control.php status` to see where, and
 `cli/control.php play` to continue.
@@ -226,7 +247,8 @@ a Selenium node with a single slot then has no room for the next run. Selenium r
 minutes on its own. To free it at once:
 
 ```bash
-php admin/tool/behatcontrol/cli/control.php free-browser
+php admin/tool/behatcontrol/cli/control.php free-browser           # Moodle 4.5 and 5.0
+php public/admin/tool/behatcontrol/cli/control.php free-browser    # Moodle 5.1 and later
 ```
 
 Don't use it while a run is in progress, because it closes that run's browser too. To end a run you are
@@ -244,9 +266,10 @@ watching, use `⏹ Stop run` or `cli/control.php abort`, which let Behat close t
 
 ## Uninstalling
 
-Uninstall the plugin under _Site administration > Plugins > Plugins overview_, then delete
-`admin/tool/behatcontrol` from your Moodle folder. Run `php admin/tool/behat/cli/init.php` again
-afterwards, for the same reason as when installing.
+Uninstall the plugin under _Site administration > Plugins > Plugins overview_, then delete its folder from
+your Moodle folder: `admin/tool/behatcontrol` in Moodle 4.5 and 5.0, `public/admin/tool/behatcontrol` in
+Moodle 5.1 and later. Run Behat's `init.php` again afterwards (see
+[After installing](#after-installing-re-initialise-behat)), for the same reason as when installing.
 
 The plugin keeps no data in the database. Its only file is `behatcontrol.json` (or `behatcontrol1.json` and
 so on for parallel runs), in the folder above the Behat data folder (`$CFG->behat_dataroot_parent` when that
@@ -262,9 +285,12 @@ Before sending a change, run the same checks as continuous integration:
 
 ```bash
 # Coding style (from your Moodle folder).
-vendor/bin/phpcs --standard=moodle admin/tool/behatcontrol
+vendor/bin/phpcs --standard=moodle admin/tool/behatcontrol           # Moodle 4.5 and 5.0
+vendor/bin/phpcs --standard=moodle public/admin/tool/behatcontrol    # Moodle 5.1 and later
 
-# Unit tests (after php admin/tool/phpunit/cli/init.php).
+# Unit tests, after initialising PHPUnit once.
+php admin/tool/phpunit/cli/init.php           # Moodle 4.5 and 5.0
+php public/admin/tool/phpunit/cli/init.php    # Moodle 5.1 and later
 vendor/bin/phpunit --testsuite tool_behatcontrol_testsuite
 
 # The bar's JavaScript (from the plugin folder): lint and build.
@@ -308,7 +334,7 @@ steps in the tests also need to move through the page, not into the bar.
 Clicks are now queued in the browser's `localStorage`, which survives the page change until the next sync
 collects them.
 
-**A second way in.** When the noVNC view was unavailable, a paused run could not be resumed at all. The
+**A second way in.** When the browser view was unavailable, a paused run could not be resumed at all. The
 state moved into a small file shared by the Behat run and a terminal script, `cli/control.php`. Each
 parallel run has its own file, and the file is written whole, so a reader never sees half of it.
 
