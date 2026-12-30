@@ -35,6 +35,7 @@ use tool_behatcontrol\local\control\command;
 use tool_behatcontrol\local\control\rules;
 use tool_behatcontrol\state;
 
+// Help text stays in plain English, as in Moodle's own CLI scripts.
 $usage = <<<EOT
 Control Behat step execution.
 
@@ -84,24 +85,41 @@ $state = state::from_default_store();
 switch ($action) {
     case 'status':
         $current = $state->read();
-        cli_writeln('State file:  ' . state::filepath() .
-            (is_readable(state::filepath()) ? '' : ' (does not exist yet)'));
-        cli_writeln('Enabled:     ' . (!empty($current['enabled']) ? 'yes' : 'no'));
-        cli_writeln('State:       ' . $current['state']);
-        cli_writeln('Slow-mo:     ' . (int) $current['speed'] . 'ms');
-        cli_writeln('Pause fail:  ' . (!empty($current['pauseonfail']) ? 'yes' : 'no'));
-        cli_writeln('Breakpoint:  ' . ($current['break'] !== '' ? $current['break'] : '(none)'));
-        cli_writeln('Scenario:    ' . ($current['scenario'] !== '' ? $current['scenario'] : '(none)'));
-        cli_writeln('Step:        #' . (int) $current['stepindex'] . ' ' .
+        $yesno = fn($value) => get_string(!empty($value) ? 'cli_yes' : 'cli_no', 'tool_behatcontrol');
+        $ornone = fn(string $value) => $value !== '' ? $value : get_string('cli_none', 'tool_behatcontrol');
+
+        // Every value starts in the same column, whatever the length of the labels in this language.
+        $labels = [];
+        $names = ['file', 'enabled', 'state', 'speed', 'pauseonfail', 'breakpoint', 'scenario', 'step', 'result', 'updated'];
+        foreach ($names as $name) {
+            $labels[$name] = get_string('cli_status_' . $name, 'tool_behatcontrol');
+        }
+        $width = max(array_map(fn(string $label) => core_text::strlen($label), $labels)) + 1;
+        $line = function (string $name, string $text) use ($labels, $width): void {
+            $label = $name === '' ? '' : $labels[$name];
+            cli_writeln($label . str_repeat(' ', $width - core_text::strlen($label)) . $text);
+        };
+
+        $line('file', state::filepath() .
+            (is_readable(state::filepath()) ? '' : ' ' . get_string('cli_nofile', 'tool_behatcontrol')));
+        $line('enabled', $yesno($current['enabled']));
+        $line('state', $current['state']);
+        $line('speed', get_string('cli_ms', 'tool_behatcontrol', (int) $current['speed']));
+        $line('pauseonfail', $yesno($current['pauseonfail']));
+        $line('breakpoint', $ornone($current['break']));
+        $line('scenario', $ornone($current['scenario']));
+        $line('step', '#' . (int) $current['stepindex'] . ' ' .
             trim($current['keyword'] . ' ' . $current['steptext']) .
             ($current['location'] !== '' ? '   ' . $current['location'] : ''));
-        cli_writeln('Last result: ' . ($current['result'] !== '' ? $current['result'] : '(none)'));
+        $line('result', $ornone($current['result']));
         if ($current['resultmessage'] !== '') {
-            cli_writeln('             ' . $current['resultmessage']);
+            $line('', $current['resultmessage']);
         }
         if (!empty($current['updated'])) {
-            cli_writeln('Updated:     ' . userdate($current['updated'], '%H:%M:%S') .
-                ' (' . max(0, time() - (int) $current['updated']) . 's ago)');
+            $line('updated', get_string('cli_updatedago', 'tool_behatcontrol', (object) [
+                'time' => userdate($current['updated'], '%H:%M:%S'),
+                'seconds' => max(0, time() - (int) $current['updated']),
+            ]));
         }
         break;
 
@@ -110,14 +128,14 @@ switch ($action) {
     case 'next':
     case 'abort':
         $state->change(fn(array $current) => rules::apply_command($current, new command($action)));
-        cli_writeln("Behat control: {$action}.");
+        cli_writeln(get_string('cli_done', 'tool_behatcontrol', $action));
         break;
 
     case 'speed':
     case 'break':
     case 'pauseonfail':
         $state->change(fn(array $current) => rules::apply_command($current, new command($action, $value)));
-        cli_writeln("Behat control: {$action} set to '{$value}'.");
+        cli_writeln(get_string('cli_set', 'tool_behatcontrol', (object) ['action' => $action, 'value' => $value]));
         break;
 
     case 'free-browser':
@@ -131,7 +149,7 @@ switch ($action) {
         $context = stream_context_create(['http' => ['timeout' => 10, 'ignore_errors' => true]]);
         $status = json_decode((string) @file_get_contents("{$grid}/status", false, $context), true);
         if (!is_array($status)) {
-            cli_error("Could not reach the Selenium grid at {$grid}.");
+            cli_error(get_string('cli_gridunreachable', 'tool_behatcontrol', $grid));
         }
 
         $sessions = [];
@@ -144,7 +162,7 @@ switch ($action) {
         }
 
         if (!$sessions) {
-            cli_writeln("No browser sessions open on {$grid}; nothing to clean up.");
+            cli_writeln(get_string('cli_nosessions', 'tool_behatcontrol', $grid));
             break;
         }
 
@@ -158,11 +176,11 @@ switch ($action) {
             curl_exec($handle);
             $code = curl_getinfo($handle, CURLINFO_HTTP_CODE);
             curl_close($handle);
-            cli_writeln("Closed session {$sessionid} (HTTP {$code}).");
+            cli_writeln(get_string('cli_closedsession', 'tool_behatcontrol', (object) ['id' => $sessionid, 'code' => $code]));
         }
         break;
 
     default:
         cli_write($usage);
-        cli_error("Unknown action '{$action}'.");
+        cli_error(get_string('cli_unknownaction', 'tool_behatcontrol', $action));
 }
