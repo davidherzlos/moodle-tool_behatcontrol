@@ -16,9 +16,10 @@
 /**
  * Behat execution control bar.
  *
- * Loaded into the page under test through RequireJS by behat_tool_behatcontrol, on every step. It has
- * no dependencies, and is built entirely inside a shadow root so that nothing here is reachable by the
- * XPath and CSS lookups that Moodle's own step definitions run against the document.
+ * Loaded into the page under test through RequireJS by behat_tool_behatcontrol, on every step. Its
+ * only dependency is core/str for its strings, and it is drawn once they have loaded. It is built
+ * entirely inside a shadow root so that nothing here is reachable by the XPath and CSS lookups that
+ * Moodle's own step definitions run against the document.
  *
  * The PHP side owns the state. This module only renders what it is told and queues the user's clicks in
  * localStorage, where they survive a page navigation until PHP drains them.
@@ -32,10 +33,23 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {getStrings} from 'core/str';
+
+var COMPONENT = 'tool_behatcontrol';
+// Every string the bar shows, loaded once before it is drawn.
+var STRINGS = [
+    'bar_badge_aborted', 'bar_badge_paused', 'bar_badge_playing', 'bar_badge_running', 'bar_badge_step',
+    'bar_break_clear', 'bar_break_clear_title', 'bar_break_label', 'bar_break_placeholder', 'bar_break_set',
+    'bar_break_set_title', 'bar_chip_next', 'bar_chip_running', 'bar_headline_aborted', 'bar_headline_paused',
+    'bar_headline_playing', 'bar_headline_step', 'bar_hide', 'bar_hide_title', 'bar_log_empty', 'bar_more',
+    'bar_more_title', 'bar_next', 'bar_next_title', 'bar_off', 'bar_on', 'bar_pause', 'bar_pause_title',
+    'bar_pauseonfail', 'bar_pauseonfail_title', 'bar_play', 'bar_play_title', 'bar_seconds', 'bar_show',
+    'bar_speed', 'bar_speed_title', 'bar_step', 'bar_stepof', 'bar_stop', 'bar_stop_confirm', 'bar_stop_title',
+    'bar_test', 'bar_testlabel'
+];
 var QUEUE_KEY = 'behatctrl.queue';
 var COLLAPSED_KEY = 'behatctrl.collapsed';
 var SPEEDS = [0, 250, 500, 1000, 2000];
-var SPEED_LABELS = ['off', '0.25s', '0.5s', '1s', '2s'];
 var STOP_ARMED_MS = 4000;
 var MIN_WIDTH = 760;
 var MAX_WIDTH = 1100;
@@ -72,6 +86,18 @@ var nexthover = false;
 var stoparmed = false;
 var stoptimer = null;
 var elements = {};
+var host = null;
+
+/**
+ * One of the bar's strings, already loaded.
+ *
+ * @param {string} key String name, without the component.
+ * @param {string|number|Object} [a] Values for its placeholders.
+ * @return {string}
+ */
+function str(key, a) {
+    return M.util.get_string(key, COMPONENT, a);
+}
 
 // -----------------------------------------------------------------------------------------------
 // Command queue. localStorage so that a click made while the page is navigating is not lost.
@@ -137,17 +163,36 @@ function queueCommand(command) {
     items.push(command);
     writeQueue(items);
 
-    // Echo the expected outcome locally so the bar reacts instantly, before PHP polls.
-    if (command === 'play') {
-        view.state = 'playing';
-    } else if (command === 'pause') {
-        view.state = 'paused';
-    } else if (command === 'next') {
-        view.state = 'step';
-    } else if (command === 'abort') {
-        view.state = 'aborted';
-    }
+    // Show the expected outcome straight away, before PHP polls.
+    expect(command);
     render();
+}
+
+/**
+ * Show what a command is about to change, before PHP has applied it.
+ *
+ * PHP has the last word: its next sync replaces whatever is shown here.
+ *
+ * @param {string} command Command text such as "play" or "speed:500".
+ */
+function expect(command) {
+    var name = command.split(':')[0];
+    var value = command.slice(name.length + 1);
+    if (name === 'play') {
+        view.state = 'playing';
+    } else if (name === 'pause') {
+        view.state = 'paused';
+    } else if (name === 'next') {
+        view.state = 'step';
+    } else if (name === 'abort') {
+        view.state = 'aborted';
+    } else if (name === 'speed') {
+        view.speed = Number(value) || 0;
+    } else if (name === 'pauseonfail') {
+        view.pauseonfail = value !== '' && value !== '0';
+    } else if (name === 'break') {
+        view.break = value.trim();
+    }
 }
 
 /**
@@ -300,6 +345,9 @@ function button(label, title, classname, command) {
     var element = document.createElement('button');
     element.textContent = label;
     element.setAttribute('title', title);
+    // Out of the Tab order: the bar is hidden from assistive technology, and keyboard steps in the
+    // tests must move through the page, not into the bar.
+    element.setAttribute('tabindex', '-1');
     if (classname) {
         element.className = classname;
     }
@@ -338,174 +386,183 @@ function span(classname, text) {
     return element;
 }
 
-var host = document.createElement('div');
-host.setAttribute('data-behat-control', '1');
-host.setAttribute('aria-hidden', 'true');
-// The inline "all: initial" would otherwise reset pointer-events back to auto and beat the :host
-// rule, making the host a click target again.
-host.style.cssText = 'all: initial; pointer-events: none;';
+/**
+ * Build the bar and add it to the page. Called once, after its strings have loaded.
+ */
+function build() {
+    host = document.createElement('div');
+    host.setAttribute('data-behat-control', '1');
+    host.setAttribute('aria-hidden', 'true');
+    // The inline "all: initial" would otherwise reset pointer-events back to auto and beat the :host
+    // rule, making the host a click target again.
+    host.style.cssText = 'all: initial; pointer-events: none;';
 
-var shadow = host.attachShadow({mode: 'open'});
-var style = document.createElement('style');
-style.textContent = STYLES;
-shadow.appendChild(style);
+    var shadow = host.attachShadow({mode: 'open'});
+    var style = document.createElement('style');
+    style.textContent = STYLES;
+    shadow.appendChild(style);
 
-elements.pill = document.createElement('div');
-elements.pill.className = 'pill';
-elements.pill.textContent = 'Show test controls ▸';
-elements.pill.addEventListener('mousedown', function(event) {
-    event.preventDefault();
-});
-elements.pill.addEventListener('click', function() {
-    setCollapsed(false);
-});
-shadow.appendChild(elements.pill);
-
-elements.wrap = document.createElement('div');
-elements.wrap.className = 'wrap';
-shadow.appendChild(elements.wrap);
-
-// Row 1: what is going on, and how far through we are.
-var head = document.createElement('div');
-head.className = 'row head';
-elements.badge = span('badge paused', 'PAUSED');
-elements.headline = span('headline', '');
-elements.meta = span('meta', '');
-head.appendChild(elements.badge);
-head.appendChild(elements.headline);
-head.appendChild(span('spacer'));
-head.appendChild(elements.meta);
-elements.wrap.appendChild(head);
-
-// Row 2: progress.
-elements.progress = document.createElement('div');
-elements.progress.className = 'progress';
-elements.progressfill = document.createElement('div');
-elements.progress.appendChild(elements.progressfill);
-elements.wrap.appendChild(elements.progress);
-
-// Row 3: which test this is.
-var scenariorow = document.createElement('div');
-scenariorow.className = 'scenario';
-elements.scenarioname = span('name', '');
-elements.location = span('loc', '');
-scenariorow.appendChild(span('label', 'Test:'));
-scenariorow.appendChild(elements.scenarioname);
-scenariorow.appendChild(elements.location);
-elements.wrap.appendChild(scenariorow);
-
-// Row 4: every step so far, with the pending one highlighted at the end.
-elements.log = document.createElement('div');
-elements.log.className = 'log';
-elements.wrap.appendChild(elements.log);
-
-// Measuring the text off-screen is the only container-independent way to size the panel: .log is a
-// scroll container, so its content width never propagates to the parent and CSS fit-content does
-// nothing. Measuring rendered rows instead would ratchet the width up and never let it shrink.
-elements.ruler = document.createElement('span');
-elements.ruler.className = 'ruler';
-elements.wrap.appendChild(elements.ruler);
-
-// Row 5: controls.
-var controls = document.createElement('div');
-controls.className = 'row controls';
-
-elements.playpause = button('▶ Play', 'Continue running the test', 'primary playpause', function() {
-    queueCommand(view.state === 'playing' ? 'pause' : 'play');
-});
-elements.nextbtn = button('⏭ Run NEXT step', 'Run only the step marked NEXT below, then pause again',
-    '', 'next');
-// Hovering the button points at the row it is going to run.
-elements.nextbtn.addEventListener('mouseenter', function() {
-    nexthover = true;
-    render();
-});
-elements.nextbtn.addEventListener('mouseleave', function() {
-    nexthover = false;
-    render();
-});
-elements.speed = button('Slow-mo: off', 'Slow the test down so you can follow it', '', function() {
-    var index = SPEEDS.indexOf(Number(view.speed));
-    var speed = SPEEDS[(index + 1) % SPEEDS.length];
-    view.speed = speed;
-    queueCommand('speed:' + speed);
-});
-elements.stop = button('⏹ Stop run', 'Stop the whole test run', 'danger', function() {
-    if (stoparmed) {
-        stoparmed = false;
-        if (stoptimer) {
-            window.clearTimeout(stoptimer);
-            stoptimer = null;
-        }
-        queueCommand('abort');
-        return;
-    }
-    // Stopping throws away the run, so make it deliberate rather than one stray click.
-    stoparmed = true;
-    stoptimer = window.setTimeout(function() {
-        stoparmed = false;
-        render();
-    }, STOP_ARMED_MS);
-    render();
-});
-elements.settings = button('⚙ More', 'Breakpoints and failure behaviour', 'quiet', function() {
-    settingsopen = !settingsopen;
-    render();
-});
-elements.collapse = button('– Hide', 'Shrink to a small badge', 'quiet', function() {
-    setCollapsed(true);
-});
-controls.appendChild(elements.playpause);
-controls.appendChild(elements.nextbtn);
-controls.appendChild(elements.speed);
-controls.appendChild(elements.stop);
-controls.appendChild(elements.settings);
-controls.appendChild(elements.collapse);
-elements.wrap.appendChild(controls);
-
-// Row 6: settings, hidden by default.
-elements.settingsrow = document.createElement('div');
-elements.settingsrow.className = 'row settings hidden';
-elements.settingsrow.appendChild(span('hint', 'Pause at a step containing:'));
-elements.breakinput = document.createElement('input');
-elements.breakinput.setAttribute('type', 'text');
-elements.breakinput.setAttribute('placeholder', 'e.g. I press "Save changes"');
-elements.breakinput.addEventListener('keydown', function(event) {
-    event.stopPropagation();
-    if (event.key === 'Enter') {
-        queueCommand('break:' + elements.breakinput.value);
-    }
-});
-elements.settingsrow.appendChild(elements.breakinput);
-elements.settingsrow.appendChild(button('Set', 'Apply the breakpoint', '', function() {
-    queueCommand('break:' + elements.breakinput.value);
-}));
-elements.settingsrow.appendChild(button('Clear', 'Remove the breakpoint', 'quiet', function() {
-    elements.breakinput.value = '';
-    queueCommand('break:');
-}));
-elements.pauseonfail = button('Pause if a step fails: off', 'Stop as soon as something breaks', '',
-    function() {
-        var value = !view.pauseonfail;
-        view.pauseonfail = value;
-        queueCommand('pauseonfail:' + (value ? '1' : ''));
+    elements.pill = document.createElement('div');
+    elements.pill.className = 'pill';
+    elements.pill.textContent = str('bar_show') + ' ▸';
+    elements.pill.addEventListener('mousedown', function(event) {
+        event.preventDefault();
     });
-elements.settingsrow.appendChild(elements.pauseonfail);
-elements.wrap.appendChild(elements.settingsrow);
+    elements.pill.addEventListener('click', function() {
+        setCollapsed(false);
+    });
+    shadow.appendChild(elements.pill);
 
-// Appended to <html> rather than <body> so the bar sits outside everything the tests look at.
-(document.documentElement || document.body).appendChild(host);
+    elements.wrap = document.createElement('div');
+    elements.wrap.className = 'wrap';
+    shadow.appendChild(elements.wrap);
+
+    // Row 1: what is going on, and how far through we are.
+    var head = document.createElement('div');
+    head.className = 'row head';
+    elements.badge = span('badge paused', str('bar_badge_paused'));
+    elements.headline = span('headline', '');
+    elements.meta = span('meta', '');
+    head.appendChild(elements.badge);
+    head.appendChild(elements.headline);
+    head.appendChild(span('spacer'));
+    head.appendChild(elements.meta);
+    elements.wrap.appendChild(head);
+
+    // Row 2: progress.
+    elements.progress = document.createElement('div');
+    elements.progress.className = 'progress';
+    elements.progressfill = document.createElement('div');
+    elements.progress.appendChild(elements.progressfill);
+    elements.wrap.appendChild(elements.progress);
+
+    // Row 3: which test this is.
+    var scenariorow = document.createElement('div');
+    scenariorow.className = 'scenario';
+    elements.scenarioname = span('name', '');
+    elements.location = span('loc', '');
+    scenariorow.appendChild(span('label', str('bar_testlabel')));
+    scenariorow.appendChild(elements.scenarioname);
+    scenariorow.appendChild(elements.location);
+    elements.wrap.appendChild(scenariorow);
+
+    // Row 4: every step so far, with the pending one highlighted at the end.
+    elements.log = document.createElement('div');
+    elements.log.className = 'log';
+    elements.wrap.appendChild(elements.log);
+
+    // Measuring the text off-screen is the only container-independent way to size the panel: .log is a
+    // scroll container, so its content width never propagates to the parent and CSS fit-content does
+    // nothing. Measuring rendered rows instead would ratchet the width up and never let it shrink.
+    elements.ruler = document.createElement('span');
+    elements.ruler.className = 'ruler';
+    elements.wrap.appendChild(elements.ruler);
+
+    // Row 5: controls.
+    var controls = document.createElement('div');
+    controls.className = 'row controls';
+
+    elements.playpause = button('▶ ' + str('bar_play'), str('bar_play_title'), 'primary playpause', function() {
+        queueCommand(view.state === 'playing' ? 'pause' : 'play');
+    });
+    elements.nextbtn = button('⏭ ' + str('bar_next'), str('bar_next_title'), '', 'next');
+    // Hovering the button points at the row it is going to run.
+    elements.nextbtn.addEventListener('mouseenter', function() {
+        nexthover = true;
+        render();
+    });
+    elements.nextbtn.addEventListener('mouseleave', function() {
+        nexthover = false;
+        render();
+    });
+    elements.speed = button(str('bar_speed', speedLabel(0)), str('bar_speed_title'), '', function() {
+        var index = SPEEDS.indexOf(Number(view.speed));
+        queueCommand('speed:' + SPEEDS[(index + 1) % SPEEDS.length]);
+    });
+    elements.stop = button('⏹ ' + str('bar_stop'), str('bar_stop_title'), 'danger', function() {
+        if (stoparmed) {
+            stoparmed = false;
+            if (stoptimer) {
+                window.clearTimeout(stoptimer);
+                stoptimer = null;
+            }
+            queueCommand('abort');
+            return;
+        }
+        // Stopping throws away the run, so make it deliberate rather than one stray click.
+        stoparmed = true;
+        stoptimer = window.setTimeout(function() {
+            stoparmed = false;
+            render();
+        }, STOP_ARMED_MS);
+        render();
+    });
+    elements.settings = button('⚙ ' + str('bar_more'), str('bar_more_title'), 'quiet', function() {
+        settingsopen = !settingsopen;
+        render();
+    });
+    elements.collapse = button('– ' + str('bar_hide'), str('bar_hide_title'), 'quiet', function() {
+        setCollapsed(true);
+    });
+    controls.appendChild(elements.playpause);
+    controls.appendChild(elements.nextbtn);
+    controls.appendChild(elements.speed);
+    controls.appendChild(elements.stop);
+    controls.appendChild(elements.settings);
+    controls.appendChild(elements.collapse);
+    elements.wrap.appendChild(controls);
+
+    // Row 6: settings, hidden by default.
+    elements.settingsrow = document.createElement('div');
+    elements.settingsrow.className = 'row settings hidden';
+    elements.settingsrow.appendChild(span('hint', str('bar_break_label')));
+    elements.breakinput = document.createElement('input');
+    elements.breakinput.setAttribute('type', 'text');
+    elements.breakinput.setAttribute('tabindex', '-1');
+    elements.breakinput.setAttribute('placeholder', str('bar_break_placeholder'));
+    elements.breakinput.addEventListener('keydown', function(event) {
+        event.stopPropagation();
+        if (event.key === 'Enter') {
+            queueCommand('break:' + elements.breakinput.value);
+        }
+    });
+    elements.settingsrow.appendChild(elements.breakinput);
+    elements.settingsrow.appendChild(button(str('bar_break_set'), str('bar_break_set_title'), '', function() {
+        queueCommand('break:' + elements.breakinput.value);
+    }));
+    elements.settingsrow.appendChild(button(str('bar_break_clear'), str('bar_break_clear_title'), 'quiet', function() {
+        elements.breakinput.value = '';
+        queueCommand('break:');
+    }));
+    elements.pauseonfail = button(str('bar_pauseonfail', str('bar_off')), str('bar_pauseonfail_title'), '',
+        function() {
+            queueCommand('pauseonfail:' + (view.pauseonfail ? '' : '1'));
+        });
+    elements.settingsrow.appendChild(elements.pauseonfail);
+    elements.wrap.appendChild(elements.settingsrow);
+
+    // Appended to <html> rather than <body> so the bar sits outside everything the tests look at.
+    (document.documentElement || document.body).appendChild(host);
+}
 
 // -----------------------------------------------------------------------------------------------
 // Rendering.
 // -----------------------------------------------------------------------------------------------
 
+// The strings for the headline and the badge, by state.
 var HEADLINES = {
-    paused: 'Paused — waiting for you',
-    playing: 'Running the test…',
-    running: 'Running one step…',
-    step: 'Running one step…',
-    aborted: 'Stopping the run…'
+    paused: 'bar_headline_paused',
+    playing: 'bar_headline_playing',
+    running: 'bar_headline_step',
+    step: 'bar_headline_step',
+    aborted: 'bar_headline_aborted'
+};
+var BADGES = {
+    paused: 'bar_badge_paused',
+    playing: 'bar_badge_playing',
+    running: 'bar_badge_running',
+    step: 'bar_badge_step',
+    aborted: 'bar_badge_aborted'
 };
 
 /**
@@ -519,7 +576,18 @@ function seconds(value) {
     if (number <= 0) {
         return '';
     }
-    return number < 10 ? number.toFixed(number < 1 ? 2 : 1) + 's' : Math.round(number) + 's';
+    return str('bar_seconds', number < 10 ? number.toFixed(number < 1 ? 2 : 1) : String(Math.round(number)));
+}
+
+/**
+ * The slow motion delay as short text, such as "off" or "0.5s".
+ *
+ * @param {number|string} speed Milliseconds.
+ * @return {string}
+ */
+function speedLabel(speed) {
+    var index = SPEEDS.indexOf(Number(speed));
+    return index > 0 ? str('bar_seconds', String(SPEEDS[index] / 1000)) : str('bar_off');
 }
 
 /**
@@ -610,7 +678,7 @@ function renderLog() {
     elements.log.textContent = '';
 
     if (!steps.length && !view.steptext) {
-        elements.log.appendChild(span('log-empty', 'The test has not run any steps yet.'));
+        elements.log.appendChild(span('log-empty', str('bar_log_empty')));
         return;
     }
 
@@ -634,7 +702,7 @@ function renderLog() {
         var running = view.state === 'playing' || view.state === 'running';
         // Say outright that this row is the one waiting, in the column where the finished steps
         // show their duration.
-        pending.replaceChild(span('chip', running ? 'RUNNING' : 'NEXT'), pending.lastChild);
+        pending.replaceChild(span('chip', str(running ? 'bar_chip_running' : 'bar_chip_next')), pending.lastChild);
         elements.log.appendChild(pending);
     }
 
@@ -650,6 +718,10 @@ function renderLog() {
  * Redraw the whole bar from what PHP last sent.
  */
 function render() {
+    if (!host) {
+        // Not built yet: its strings are still loading. The next sync() draws it.
+        return;
+    }
     var iscollapsed = collapsed();
     var state = String(view.state || 'playing');
     var failed = view.result === 'failed';
@@ -673,18 +745,18 @@ function render() {
     }
 
     elements.badge.className = 'badge ' + state;
-    elements.badge.textContent = state === 'step' ? 'STEPPING' : state.toUpperCase();
-    elements.headline.textContent = HEADLINES[state] || '';
+    elements.badge.textContent = BADGES[state] ? str(BADGES[state]) : state.toUpperCase();
+    elements.headline.textContent = HEADLINES[state] ? str(HEADLINES[state]) : '';
 
     // How far along, in words that need no explaining.
     var meta = [];
     if (Number(view.scenarionumber) > 0) {
-        meta.push('Test ' + view.scenarionumber);
+        meta.push(str('bar_test', String(view.scenarionumber)));
     }
     if (Number(view.totalsteps) > 0) {
-        meta.push('Step ' + view.stepindex + ' of ' + view.totalsteps);
+        meta.push(str('bar_stepof', {index: String(view.stepindex), total: String(view.totalsteps)}));
     } else if (Number(view.stepindex) > 0) {
-        meta.push('Step ' + view.stepindex);
+        meta.push(str('bar_step', String(view.stepindex)));
     }
     if (seconds(view.runtime)) {
         meta.push(seconds(view.runtime));
@@ -704,15 +776,13 @@ function render() {
     renderLog();
 
     // Controls.
-    elements.playpause.textContent = state === 'playing' ? '⏸ Pause' : '▶ Play';
-    elements.playpause.setAttribute('title', state === 'playing'
-        ? 'Pause before the next step'
-        : 'Continue running the test');
-    elements.speed.textContent = 'Slow-mo: ' + SPEED_LABELS[Math.max(0, SPEEDS.indexOf(Number(view.speed)))];
-    elements.stop.textContent = stoparmed ? '⏹ Click again to stop' : '⏹ Stop run';
+    elements.playpause.textContent = state === 'playing' ? '⏸ ' + str('bar_pause') : '▶ ' + str('bar_play');
+    elements.playpause.setAttribute('title', str(state === 'playing' ? 'bar_pause_title' : 'bar_play_title'));
+    elements.speed.textContent = str('bar_speed', speedLabel(view.speed));
+    elements.stop.textContent = '⏹ ' + str(stoparmed ? 'bar_stop_confirm' : 'bar_stop');
     elements.stop.className = stoparmed ? 'danger armed' : 'danger';
     elements.settingsrow.className = settingsopen ? 'row settings' : 'row settings hidden';
-    elements.pauseonfail.textContent = 'Pause if a step fails: ' + (view.pauseonfail ? 'on' : 'off');
+    elements.pauseonfail.textContent = str('bar_pauseonfail', str(view.pauseonfail ? 'bar_on' : 'bar_off'));
     if (document.activeElement !== host && elements.breakinput.value !== String(view.break || '')) {
         elements.breakinput.value = String(view.break || '');
     }
@@ -735,6 +805,10 @@ export const sync = function(payload) {
         drainQueue();
         delete payload.reset;
     }
+    // Taken before PHP's state is shown: that state predates these clicks, and PHP applies them
+    // right after this call. Showing it as it is would undo them on screen until the next sync, and
+    // a click in that gap would count from the old value.
+    var commands = drainQueue();
     if (payload) {
         for (var key in payload) {
             if (Object.prototype.hasOwnProperty.call(payload, key)) {
@@ -742,8 +816,18 @@ export const sync = function(payload) {
             }
         }
     }
+    commands.forEach(expect);
     render();
-    return {commands: drainQueue()};
+    return {commands: commands};
 };
 
-render();
+getStrings(STRINGS.map(function(key) {
+    return {key: key, component: COMPONENT};
+})).then(function() {
+    build();
+    render();
+    return null;
+}).catch(function() {
+    // Without its strings there is no bar on this page; the run can still be controlled from
+    // cli/control.php.
+});

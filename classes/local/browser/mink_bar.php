@@ -138,8 +138,6 @@ class mink_bar implements bar {
         }
         $this->noticedurl = $url;
 
-        ($this->notice)("\nBehat control: {$url} has no Moodle JavaScript, so the control bar cannot be " .
-            "shown on it. Pausing still works: use the plugin's cli/control.php (play, next, abort) " .
-            "until the run reaches a Moodle page again.\n");
+        ($this->notice)("\n" . get_string('notice_noloader', 'tool_behatcontrol', $url) . "\n");
     }
 }

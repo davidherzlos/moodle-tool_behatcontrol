@@ -109,9 +109,8 @@ class behat_tool_behatcontrol extends behat_base {
                 return;
             }
 
-            fwrite(STDOUT, "\nBehat execution control is on: the run is paused at its first step and " .
-                "waits for you to press play in the browser.\n" .
-                "Scenarios without '@javascript' have no browser and are never paused.\n");
+            fwrite(STDOUT, "\n" . get_string('notice_banner', 'tool_behatcontrol') . "\n" .
+                get_string('notice_banner_nojs', 'tool_behatcontrol') . "\n");
         } catch (Throwable $e) {
             // Never prevent a run from starting because of the control bar.
             return;
@@ -327,10 +326,8 @@ class behat_tool_behatcontrol extends behat_base {
             }
 
             $scenario = self::behatcontrol_progress()->fields()['scenario'];
-            $name = $scenario !== '' ? '"' . $scenario . '"' : 'this scenario';
-            fwrite(STDOUT, "\nBehat control: {$name} has no '@javascript' tag, so it runs without a " .
-                "browser and the control bar cannot be shown. The bar returns on the next " .
-                "'@javascript' scenario.\n");
+            $name = $scenario !== '' ? '"' . $scenario . '"' : get_string('notice_thisscenario', 'tool_behatcontrol');
+            fwrite(STDOUT, "\n" . get_string('notice_nojs', 'tool_behatcontrol', $name) . "\n");
         } catch (Throwable $e) {
             return;
         }
