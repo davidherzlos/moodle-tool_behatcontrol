@@ -163,17 +163,36 @@ function queueCommand(command) {
     items.push(command);
     writeQueue(items);
 
-    // Echo the expected outcome locally so the bar reacts instantly, before PHP polls.
-    if (command === 'play') {
-        view.state = 'playing';
-    } else if (command === 'pause') {
-        view.state = 'paused';
-    } else if (command === 'next') {
-        view.state = 'step';
-    } else if (command === 'abort') {
-        view.state = 'aborted';
-    }
+    // Show the expected outcome straight away, before PHP polls.
+    expect(command);
     render();
+}
+
+/**
+ * Show what a command is about to change, before PHP has applied it.
+ *
+ * PHP has the last word: its next sync replaces whatever is shown here.
+ *
+ * @param {string} command Command text such as "play" or "speed:500".
+ */
+function expect(command) {
+    var name = command.split(':')[0];
+    var value = command.slice(name.length + 1);
+    if (name === 'play') {
+        view.state = 'playing';
+    } else if (name === 'pause') {
+        view.state = 'paused';
+    } else if (name === 'next') {
+        view.state = 'step';
+    } else if (name === 'abort') {
+        view.state = 'aborted';
+    } else if (name === 'speed') {
+        view.speed = Number(value) || 0;
+    } else if (name === 'pauseonfail') {
+        view.pauseonfail = value !== '' && value !== '0';
+    } else if (name === 'break') {
+        view.break = value.trim();
+    }
 }
 
 /**
@@ -458,9 +477,7 @@ function build() {
     });
     elements.speed = button(str('bar_speed', speedLabel(0)), str('bar_speed_title'), '', function() {
         var index = SPEEDS.indexOf(Number(view.speed));
-        var speed = SPEEDS[(index + 1) % SPEEDS.length];
-        view.speed = speed;
-        queueCommand('speed:' + speed);
+        queueCommand('speed:' + SPEEDS[(index + 1) % SPEEDS.length]);
     });
     elements.stop = button('⏹ ' + str('bar_stop'), str('bar_stop_title'), 'danger', function() {
         if (stoparmed) {
@@ -519,9 +536,7 @@ function build() {
     }));
     elements.pauseonfail = button(str('bar_pauseonfail', str('bar_off')), str('bar_pauseonfail_title'), '',
         function() {
-            var value = !view.pauseonfail;
-            view.pauseonfail = value;
-            queueCommand('pauseonfail:' + (value ? '1' : ''));
+            queueCommand('pauseonfail:' + (view.pauseonfail ? '' : '1'));
         });
     elements.settingsrow.appendChild(elements.pauseonfail);
     elements.wrap.appendChild(elements.settingsrow);
@@ -790,6 +805,10 @@ export const sync = function(payload) {
         drainQueue();
         delete payload.reset;
     }
+    // Taken before PHP's state is shown: that state predates these clicks, and PHP applies them
+    // right after this call. Showing it as it is would undo them on screen until the next sync, and
+    // a click in that gap would count from the old value.
+    var commands = drainQueue();
     if (payload) {
         for (var key in payload) {
             if (Object.prototype.hasOwnProperty.call(payload, key)) {
@@ -797,8 +816,9 @@ export const sync = function(payload) {
             }
         }
     }
+    commands.forEach(expect);
     render();
-    return {commands: drainQueue()};
+    return {commands: commands};
 };
 
 getStrings(STRINGS.map(function(key) {
