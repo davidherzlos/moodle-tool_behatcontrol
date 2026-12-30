@@ -25,8 +25,9 @@
 
 defined('MOODLE_INTERNAL') || die();
 
-$plugin->version   = 2026073000;            // The current plugin version (Date: YYYYMMDDXX).
+$plugin->version   = 2026123000;            // The current plugin version (Date: YYYYMMDDXX).
 $plugin->requires  = 2024100700;            // Requires this Moodle version (4.5).
+$plugin->supported = [405, 503];            // Tested on Moodle 4.5 to 5.3.
 $plugin->component = 'tool_behatcontrol';   // Full name of the plugin (used for diagnostics).
-$plugin->maturity  = MATURITY_ALPHA;
-$plugin->release   = '1.0.0';
+$plugin->maturity  = MATURITY_BETA;
+$plugin->release   = '1.0.0-beta';
