@@ -326,6 +326,9 @@ function button(label, title, classname, command) {
     var element = document.createElement('button');
     element.textContent = label;
     element.setAttribute('title', title);
+    // Out of the Tab order: the bar is hidden from assistive technology, and keyboard steps in the
+    // tests must move through the page, not into the bar.
+    element.setAttribute('tabindex', '-1');
     if (classname) {
         element.className = classname;
     }
@@ -498,6 +501,7 @@ function build() {
     elements.settingsrow.appendChild(span('hint', str('bar_break_label')));
     elements.breakinput = document.createElement('input');
     elements.breakinput.setAttribute('type', 'text');
+    elements.breakinput.setAttribute('tabindex', '-1');
     elements.breakinput.setAttribute('placeholder', str('bar_break_placeholder'));
     elements.breakinput.addEventListener('keydown', function(event) {
         event.stopPropagation();
